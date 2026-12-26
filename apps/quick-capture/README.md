@@ -37,7 +37,7 @@ The choice persists across reloads via the `ds-font` cookie (shared across `COOK
 | `.github/workflows/` | `test.yml`, `deploy.yml`, `readme-guard.yml`, `link-check.yml` |
 | `docs/diagrams/` | Architecture, capture flow, and build and deploy diagrams (self-contained HTML, indexed in its README) |
 | `docs/deploy-branch.md` | How production changes: promotion, replay, rollback, break-glass |
-| `test-*.bats` | Shell tests for `deploy.sh`, the deploy lock, `check.sh`, the heavy lock wiring (`test-heavy-lock.bats` fails on a vendored copy that no longer matches its lock), the release workflow, the public-safe CI wiring and scrub scan, and the docs-only and scoped push paths (`scripts/ci-docs-only.sh`, the scoped `check.sh`) |
+| `test-*.bats` | Shell tests for the deploy lock (`test-deploy-lock.bats`), the deploy host-config guard (`test-deploy-host-config.bats`), and the heavy lock wiring (`test-heavy-lock.bats` fails on a vendored copy that no longer matches its lock) |
 
 ## Prerequisites
 
@@ -63,6 +63,10 @@ are held in Bitwarden Secrets Manager under those exact key names, so read them 
 | `MEMORY_MCP_TOKEN` | none | Bearer token for memory-mcp's `/mcp`: its write-only token (BWS key `memory-mcp-write-token`, memory-mcp#9), which may call `memory_remember` and nothing else. Never the full-power `MCP_AUTH_TOKEN`. Without it the server still starts and `vault: cortex` works, but a `vault: context` capture answers `503`. Read it from Bitwarden Secrets Manager by key name, never from a committed file |
 | `MEMORY_MCP_ORIGIN` | none | Replaces the origin (`scheme://host[:port]`, no path) of memory-mcp's remote MCP endpoint, for a local or preview run. The endpoint itself is the `memory` entry of the links registry; a value with a path, or one that is not a URL, stops the server at start. Replaces the old `MEMORY_MCP_URL`, which took a full URL and is no longer read |
 | `WEB_DIST_DIR` | `web/dist` beside the server build | The built PWA the server serves |
+| `CURATED_REPOS` | `none` | Comma-separated curated repo names for the repo picker (`GET /api/repos`). `"none"` is always prepended; invalid repo names stop the server at start. Required by `deploy.sh` (at least one repo besides `"none"`) unless `QUICK_CAPTURE_REQUIRE_HOST_CONFIG=0` |
+| `LINKS_JSON` | vendored placeholder `links.json` | Path to the deployment's `links.json` registry on the host. Sets the live `memory` MCP endpoint (still overridable by `MEMORY_MCP_ORIGIN`), the shared `cookieDomain`, and the app-switcher entries injected into `index.html` at serve time (without exposing `tailnetHost`). Required by `deploy.sh` (non-placeholder values) unless `QUICK_CAPTURE_REQUIRE_HOST_CONFIG=0` |
+| `ICONS_DIR` | `web/dist/icons` (generic default icons) | Optional directory on the host containing `apple-touch-icon.png`, `icon-192.png`, and `icon-512.png`, mounted at `/icons` ahead of `WEB_DIST_DIR`. Validated at startup and by `deploy.sh` when set |
+| `QUICK_CAPTURE_REQUIRE_HOST_CONFIG` | `1` (deploy-time only) | Read by `deploy.sh`: requires `${DEST}/.env` to hold valid non-placeholder `CURATED_REPOS`, `LINKS_JSON`, and valid icons (`scripts/check-host-config.mjs`) before building or syncing. Set to `0` to allow a placeholder deploy |
 | `WHIM_RECEIVER_ENABLED` | off | Set to `1` to mount the Whim voice-note receiver at `POST /api/whim` (Tailscale only). Off by default; nothing sets it in this repo |
 | `WHIM_BEARER_TOKEN` | none | Required with the receiver: the bearer token Whim sends. Read from Bitwarden Secrets Manager, never committed |
 | `WHIM_HMAC_SECRET` | none | Required with the receiver: the HMAC secret that signs each Whim request. Same source as above |
@@ -82,12 +86,12 @@ Every myargus or tailnet URL in code comes from the governed links registry in
 [`deanjstone/frontend`](https://github.com/deanjstone/frontend) (its ADR-0004), pinned by
 `web/components.json` at frontend `v3.45.2`, with the links data at registry revision 6:
 
-- `links.json` is the data. `server/src/lib/links.ts` and `web/src/lib/links.ts` are the generated
+- `links.json` is the placeholder data in the public tree. `server/src/lib/links.ts` and `web/src/lib/links.ts` are the generated
   builders (`appUrl`, `mcpUrl`, `COOKIE_DOMAIN` and the rest); the server copy imports
   `./links-core.js` because tsc output cannot resolve the web `@/` alias.
-  `server/test/links-vendored.test.ts` pins that the copies stay one registry.
-  The public registry's `links.json` holds placeholder data, so it is never copied over this repo's
-  real data.
+  At runtime, setting `LINKS_JSON` in the host's `.env` loads the host's real registry in `server/src/host-config.ts`,
+  resolving `memory-mcp` and injecting `cookieDomain` plus live switcher apps into `index.html` (`web/src/lib/runtime-links.ts`)
+  while keeping the tracked files on placeholders.
 - Code never writes a host: the server builds memory-mcp's endpoint with `mcpUrl("memory")` and the
   PWA shares its theme (`ds-theme`) and font (`ds-font`) cookies on `COOKIE_DOMAIN`. An environment variable may override an origin
   only (`MEMORY_MCP_ORIGIN`), never a whole URL.
@@ -264,9 +268,10 @@ Production changes only from the `deploy` branch, never from a merge to `main`. 
    `scripts/promote.sh --dry-run <sha>` to preview, then `scripts/promote.sh <sha>` (owner's live
    approval of the exact command; fast-forward only).
 3. The push to `deploy` runs `deploy.yml` on the homelab runner (`runs-on: [self-hosted, homelab, deploy]`,
-   a literal, not a variable): lint, server typecheck and
-   tests, web tests, then `bash deploy.sh` with `HOMELAB_HOST=local`. `deploy.sh` builds both
-   halves, rsyncs them to `~/.argus/quick-capture/` and restarts the `quick-capture` user unit.
+   a literal, not a variable), then `bash deploy.sh` with `HOMELAB_HOST=local`. `deploy.sh` first verifies
+   the target host's `~/.argus/quick-capture/.env` (`CURATED_REPOS`, `LINKS_JSON`, and icons via
+   `scripts/check-host-config.mjs`) before building or syncing, then builds both halves, rsyncs them to
+   `~/.argus/quick-capture/` and restarts the `quick-capture` user unit.
 
 Roll back with `git revert` on `main` plus a new promotion, never a force-push of `deploy`. The
 ops hub's Roll back card is the other path: it dispatches `deploy.yml` at a release tag (`vX.Y.Z`)

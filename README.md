@@ -23,7 +23,7 @@ The hooks are tested with `bats tests` inside `config-hooks/`.
 
 ## Before you run it
 
-`apps/quick-capture` has no sign-in of its own: anyone who can reach its port can write to your vault. Run it behind an access proxy or on a private network. Its `links.json` holds placeholder hosts; set `MEMORY_MCP_ORIGIN` to your memory server.
+`apps/quick-capture` has no sign-in of its own: anyone who can reach its port can write to your vault. Run it behind an access proxy or on a private network. Its public tree holds placeholders; set `CURATED_REPOS`, `LINKS_JSON` (and optionally `ICONS_DIR` or `MEMORY_MCP_ORIGIN`) in the host's `.env` before deploying (`deploy.sh` refuses to sync until required host config is valid).
 
 ## Deploy
 
