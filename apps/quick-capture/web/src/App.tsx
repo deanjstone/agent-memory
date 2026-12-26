@@ -1,6 +1,8 @@
 import * as React from "react";
-import { SettingsIcon } from "lucide-react";
+import { PenLineIcon, SettingsIcon } from "lucide-react";
 
+import { AppShell, type ShellSection } from "@/components/app-shell";
+import type { SwitcherApp } from "@/components/app-switcher";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { SettingsView } from "@/components/settings-view";
@@ -17,6 +19,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useFontPreference } from "@/hooks/use-font-preference";
 import { useThemePreference } from "@/hooks/use-theme-preference";
+import { REGISTRY, appUrl } from "@/lib/links";
+import type { RenderLink } from "@/lib/nav-link";
 import { themeCookieDomain } from "@/lib/theme-cookie-domain";
 import { CaptureError, loadRepos, postCapture } from "@/api";
 import type { CaptureType, MemoryType, Vault } from "@/api";
@@ -70,7 +74,7 @@ const formText = (data: FormData, name: string): string => {
  * The select override must carry the same data-[size] variant as the component's
  * own rule, or tailwind-merge cannot dedupe it and the h-8 wins on specificity.
  */
-const CONTROL = "h-11 w-full text-base";
+const CONTROL = "h-11 w-full text-base md:text-base";
 const SELECT_CONTROL = "w-full text-base data-[size=default]:h-11";
 
 interface FieldProps {
@@ -114,11 +118,31 @@ function SelectField({ id, name, label, options, value, onValueChange, disabled 
   );
 }
 
+const SECTIONS: ShellSection[] = [
+  { id: "capture", label: "Capture", href: "#capture", icon: <PenLineIcon aria-hidden="true" /> },
+];
+
+const APPS: SwitcherApp[] = [
+  {
+    id: "capture",
+    name: "Quick Capture",
+    href: "/",
+    description: "Phone-first capture into the vault inbox",
+  },
+  ...REGISTRY.entries
+    .filter((entry) => entry.switcher && entry.status === "live")
+    .map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      href: appUrl(entry.id),
+      description: entry.description,
+    })),
+];
+
 export function App() {
-  const cookieDomain = themeCookieDomain(window.location.hostname);
-  // No theme controls here, but the hook applies the stored choice and follows the
-  // system light/dark setting while the mode is "system".
-  useThemePreference({ cookieDomain });
+  const cookieDomain =
+    typeof window === "undefined" ? undefined : themeCookieDomain(window.location.hostname);
+  const { preference, setMode } = useThemePreference({ cookieDomain });
   const { font, setFont } = useFontPreference({ cookieDomain });
 
   const [view, setView] = React.useState<"capture" | "settings">("capture");
@@ -176,106 +200,154 @@ export function App() {
   };
 
   const saving = status.kind === "saving";
+  const inSettings = view === "settings";
+
+  React.useEffect(() => {
+    if (!inSettings) return;
+    document.querySelector<HTMLElement>('[data-slot="app-shell-header"] a[href="#capture"]')?.focus();
+  }, [inSettings]);
+
+  const renderLink: RenderLink = ({ href, onClick, children, ...props }) => {
+    if (href === "#capture") {
+      return (
+        <a
+          href={href}
+          onClick={(event) => {
+            event.preventDefault();
+            onClick?.(event);
+            setView("capture");
+          }}
+          {...props}
+        >
+          {children}
+        </a>
+      );
+    }
+    return (
+      <a href={href} onClick={onClick} {...props}>
+        {children}
+      </a>
+    );
+  };
 
   return (
-    <main className="mx-auto flex max-w-md flex-col gap-4 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
-      {view === "settings" ? (
-        <SettingsView font={font} onFontChange={setFont} onBack={() => setView("capture")} />
-      ) : (
-        <>
-          <PageHeader
-            title="Quick Capture"
-            className="flex-row items-center justify-between px-1"
-            actions={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Settings"
-                onClick={() => setView("settings")}
-                className="min-h-11 min-w-11"
-              >
-                <SettingsIcon aria-hidden="true" className="size-5" />
-              </Button>
-            }
-          />
+    <AppShell
+      appName="Quick Capture"
+      sections={SECTIONS}
+      activeSectionId={inSettings ? undefined : "capture"}
+      apps={APPS}
+      currentAppId="capture"
+      mode={preference.mode}
+      onModeChange={setMode}
+      pageTitle={inSettings ? "Settings" : undefined}
+      back={inSettings ? { href: "#capture", label: "Back to Quick Capture" } : undefined}
+      renderLink={renderLink}
+      headerActions={
+        inSettings ? undefined : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Settings"
+            onClick={() => setView("settings")}
+            className="min-h-11 min-w-11"
+          >
+            <SettingsIcon aria-hidden="true" className="size-5" />
+          </Button>
+        )
+      }
+    >
+      <div className="mx-auto flex w-full max-w-md flex-col gap-4">
+        {inSettings ? (
+          <SettingsView font={font} onFontChange={setFont} />
+        ) : (
+          <>
+            <PageHeader title="Quick Capture" hideOnPhone />
 
-          <Card>
-            <CardContent>
-              <form onSubmit={onSubmit} className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="title">Title</Label>
-                  <Input id="title" name="title" required autoFocus className={CONTROL} />
-                </div>
+            <Card>
+              <CardContent>
+                <form onSubmit={onSubmit} className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="title">Title</Label>
+                    <Input
+                      id="title"
+                      name="title"
+                      required
+                      autoFocus
+                      enterKeyHint="next"
+                      className={CONTROL}
+                    />
+                  </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="body">Idea</Label>
-                  <Textarea id="body" name="body" required rows={5} className="text-base" />
-                </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="body">Idea</Label>
+                    <Textarea id="body" name="body" required rows={5} className="text-base md:text-base" />
+                  </div>
 
-                <SelectField
-                  id="capture_type"
-                  name="capture_type"
-                  label="Type"
-                  options={TYPES}
-                  value={captureType}
-                  onValueChange={setCaptureType}
-                />
-
-                {isMemory && (
                   <SelectField
-                    id="candidate_type"
-                    name="candidate_type"
-                    label="Memory type"
-                    options={MEMORY_TYPES}
-                    value={memoryType}
-                    onValueChange={setMemoryType}
+                    id="capture_type"
+                    name="capture_type"
+                    label="Type"
+                    options={TYPES}
+                    value={captureType}
+                    onValueChange={setCaptureType}
                   />
-                )}
 
-                <SelectField
-                  id="vault"
-                  name="vault"
-                  label="Vault"
-                  options={VAULTS}
-                  value={isMemory ? "context" : vault}
-                  onValueChange={setVault}
-                  disabled={isMemory}
-                />
+                  {isMemory && (
+                    <SelectField
+                      id="candidate_type"
+                      name="candidate_type"
+                      label="Memory type"
+                      options={MEMORY_TYPES}
+                      value={memoryType}
+                      onValueChange={setMemoryType}
+                    />
+                  )}
 
-                <SelectField
-                  id="repo"
-                  name="repo"
-                  label={
-                    <>
-                      Repo <span className="text-muted-foreground font-normal">(optional)</span>
-                    </>
-                  }
-                  options={repos.length ? repos : [{ value: NO_REPO, label: "Loading…" }]}
-                  value={repo}
-                  onValueChange={setRepo}
-                />
+                  <SelectField
+                    id="vault"
+                    name="vault"
+                    label="Vault"
+                    options={VAULTS}
+                    value={isMemory ? "context" : vault}
+                    onValueChange={setVault}
+                    disabled={isMemory}
+                  />
 
-                <Button type="submit" size="lg" disabled={saving} className="mt-1 h-12 text-base">
-                  {saving ? "Capturing…" : "Capture"}
-                </Button>
+                  <SelectField
+                    id="repo"
+                    name="repo"
+                    label={
+                      <>
+                        Repo <span className="text-muted-foreground font-normal">(optional)</span>
+                      </>
+                    }
+                    options={repos.length ? repos : [{ value: NO_REPO, label: "Loading…" }]}
+                    value={repo}
+                    onValueChange={setRepo}
+                  />
 
-                <p
-                  role="status"
-                  aria-live="polite"
-                  className={
-                    "min-h-6 text-sm " +
-                    (status.kind === "error" ? "text-destructive" : "text-muted-foreground")
-                  }
-                >
-                  {status.kind === "ok" && "Captured."}
-                  {status.kind === "error" && status.message}
-                </p>
-              </form>
-            </CardContent>
-          </Card>
-        </>
-      )}
-    </main>
+                  <Button type="submit" size="lg" disabled={saving} className="mt-1 h-12 text-base">
+                    {saving ? "Capturing…" : "Capture"}
+                  </Button>
+
+                  <p
+                    role="status"
+                    aria-live="polite"
+                    className={
+                      "-mt-2 min-h-6 text-sm " +
+                      (status.kind === "error" ? "text-destructive" : "text-muted-foreground")
+                    }
+                  >
+                    {status.kind === "ok" && "Captured."}
+                    {status.kind === "error" && status.message}
+                  </p>
+                </form>
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </div>
+    </AppShell>
   );
 }

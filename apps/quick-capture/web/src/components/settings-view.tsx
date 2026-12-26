@@ -1,8 +1,7 @@
 import * as React from "react";
-import { ArrowLeftIcon, CheckIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { FONTS, type Font } from "@/lib/font-preference";
 
@@ -14,10 +13,9 @@ export const FONT_LABELS: Record<Font, string> = {
 interface SettingsViewProps {
   font: Font;
   onFontChange: (font: Font) => void;
-  onBack: () => void;
 }
 
-export function SettingsView({ font, onFontChange, onBack }: SettingsViewProps) {
+export function SettingsView({ font, onFontChange }: SettingsViewProps) {
   const headingId = React.useId();
   const radioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -34,21 +32,7 @@ export function SettingsView({ font, onFontChange, onBack }: SettingsViewProps) 
 
   return (
     <>
-      <PageHeader
-        title="Settings"
-        className="flex-row items-center justify-between px-1"
-        actions={
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onBack}
-            className="min-h-11 gap-1.5 px-3 text-base"
-          >
-            <ArrowLeftIcon aria-hidden="true" />
-            Back
-          </Button>
-        }
-      />
+      <PageHeader title="Settings" hideOnPhone />
 
       <Card>
         <CardContent className="flex flex-col gap-4">
@@ -81,16 +65,23 @@ export function SettingsView({ font, onFontChange, onBack }: SettingsViewProps) 
                   className={
                     "flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border px-3 text-left text-base font-medium transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 " +
                     (selected
-                      ? "border-primary bg-muted text-foreground"
+                      ? "border-primary-text bg-muted text-foreground"
                       : "border-border bg-background text-foreground hover:bg-muted/60")
                   }
                 >
                   {/* Scoping data-font renders each option label in its own typeface. */}
-                  <span {...(option === "default" ? {} : { "data-font": option })}>
+                  <span
+                    className={
+                      option === "default"
+                        ? 'font-["IBM_Plex_Sans_Variable","IBM_Plex_Sans",ui-sans-serif,system-ui,sans-serif]'
+                        : "font-sans"
+                    }
+                    {...(option === "default" ? {} : { "data-font": option })}
+                  >
                     {FONT_LABELS[option]}
                   </span>
                   {selected ? (
-                    <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                    <CheckIcon aria-hidden="true" className="size-4 shrink-0 text-primary-text" />
                   ) : null}
                 </button>
               );

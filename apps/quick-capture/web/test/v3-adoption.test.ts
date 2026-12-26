@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { App } from "../src/App";
 import { themeInitScript } from "../src/lib/theme-preference";
 
 // Guards the move to frontend v3 (quick-capture#2): the pin, the no-flash
@@ -19,12 +22,12 @@ const oceanLightBackground = () => {
 };
 
 describe("frontend v3 adoption", () => {
-  it("pins the @frontend alias to deanjstone/frontend v3.44.1", () => {
+  it("pins the @frontend alias to deanjstone/frontend v3.45.2", () => {
     const { registries } = JSON.parse(read("components.json")) as {
       registries: Record<string, { url: string }>;
     };
     expect(registries["@frontend"].url).toBe(
-      "https://raw.githubusercontent.com/deanjstone/frontend/v3.44.1/r/{name}.json",
+      "https://raw.githubusercontent.com/deanjstone/frontend/v3.45.2/r/{name}.json",
     );
   });
 
@@ -66,13 +69,53 @@ describe("frontend v3 adoption", () => {
     expect(body?.[1].split(/\s+/)).not.toContain("min-h-screen");
   });
 
-  it("clears the notch and home indicator on every edge, in portrait and landscape", () => {
-    const main = read("src/App.tsx").match(/<main className="([^"]*)"/)?.[1].split(/\s+/) ?? [];
-    expect(main).toContain("pt-[max(1rem,env(safe-area-inset-top))]");
-    expect(main).toContain("pb-[max(1rem,env(safe-area-inset-bottom))]");
-    expect(main).toContain("pl-[max(1rem,env(safe-area-inset-left))]");
-    expect(main).toContain("pr-[max(1rem,env(safe-area-inset-right))]");
-    // A bare p-4 would pad every edge with no inset at all.
-    expect(main).not.toContain("p-4");
+  it("uses the shared AppShell instead of a hand-rolled main layout", () => {
+    const app = read("src/App.tsx");
+    expect(app).toContain('from "@/components/app-shell"');
+    expect(app).not.toMatch(/<main[\s>]/);
+
+    const shell = read("src/components/app-shell.tsx");
+    expect(shell).toContain('data-slot="app-shell-status-fill"');
+    expect(shell).toContain("h-[calc(env(safe-area-inset-top)+max(0.75rem,12px))]");
+    expect(shell).toContain("pt-[calc(env(safe-area-inset-top)+max(0.75rem,12px))]");
+  });
+
+  it("renders the app inside AppShell with its status fill and floating header", () => {
+    const html = renderToStaticMarkup(React.createElement(App));
+    expect(html).toContain('data-slot="app-shell"');
+    expect(html).toContain('data-slot="app-shell-status-fill"');
+    expect(html).toContain('data-slot="app-shell-header"');
+    expect(html).toContain('data-slot="app-shell-main"');
+    expect(html).toContain('aria-label="Settings"');
+    expect(html).not.toContain('data-slot="app-shell-tabbar"');
+  });
+
+  it("removes the local Back header action from SettingsView (AppShell owns back navigation)", () => {
+    const settings = read("src/components/settings-view.tsx");
+    expect(settings).not.toContain("ArrowLeftIcon");
+    expect(settings).toContain("hideOnPhone");
+  });
+
+  it("sets apple-mobile-web-app-status-bar-style to default and covers the offline fallback page with a status strip", () => {
+    const indexHtml = read("index.html");
+    expect(indexHtml).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="default" />');
+    expect(indexHtml).not.toContain("black-translucent");
+
+    const offlineHtml = read("public/offline.html");
+    expect(offlineHtml).toContain('<meta name="apple-mobile-web-app-status-bar-style" content="default" />');
+    expect(offlineHtml).not.toContain("black-translucent");
+    expect(offlineHtml).toContain('data-slot="status-strip"');
+    expect(offlineHtml).toContain("height: calc(env(safe-area-inset-top) + max(0.75rem, 12px));");
+    expect(offlineHtml).toContain("position: fixed;");
+    expect(offlineHtml).toContain("box-sizing: border-box;");
+    expect(offlineHtml).toContain("min-height: 100dvh;");
+  });
+
+  it("keeps sheet close touch targets at 44px and form inputs at 16px across breakpoints", () => {
+    const sheet = read("src/components/ui/sheet.tsx");
+    expect(sheet).toContain("min-h-11 min-w-11");
+
+    const app = read("src/App.tsx");
+    expect(app).toContain("text-base md:text-base");
   });
 });

@@ -80,7 +80,7 @@ The receiver follows the Whim webhook contract v1. It verifies the bearer token,
 
 Every myargus or tailnet URL in code comes from the governed links registry in
 [`deanjstone/frontend`](https://github.com/deanjstone/frontend) (its ADR-0004), pinned by
-`web/components.json` at frontend `v3.44.1`, with the links data at registry revision 6:
+`web/components.json` at frontend `v3.45.2`, with the links data at registry revision 6:
 
 - `links.json` is the data. `server/src/lib/links.ts` and `web/src/lib/links.ts` are the generated
   builders (`appUrl`, `mcpUrl`, `COOKIE_DOMAIN` and the rest); the server copy imports

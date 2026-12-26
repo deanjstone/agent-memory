@@ -124,7 +124,6 @@ describe("SettingsView font option", () => {
       React.createElement(SettingsView, {
         font,
         onFontChange: () => undefined,
-        onBack: () => undefined,
       }),
     );
 

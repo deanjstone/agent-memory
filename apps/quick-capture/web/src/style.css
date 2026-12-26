@@ -121,7 +121,19 @@
   --glass-saturation: var(--glass-saturation);
   --glass-opacity: var(--glass-opacity);
   --glass-blur: var(--glass-blur)
-}
+;
+  --color-primary-text: var(--primary-text);
+  --scroll-pad-bottom: var(--scroll-pad-bottom);
+  --scroll-pad-top: var(--scroll-pad-top);
+  --edge-b: var(--edge-b);
+  --edge-x-end: var(--edge-x-end);
+  --edge-x: var(--edge-x);
+  --corner-clear: var(--corner-clear);
+  --gutter: var(--gutter);
+  --safe-l: var(--safe-l);
+  --safe-b: var(--safe-b);
+  --safe-r: var(--safe-r);
+  --safe-t: var(--safe-t)}
 
 :root {
     --radius: 0.625rem;
@@ -202,6 +214,18 @@
     --critical: #c10007;
     --critical-foreground: #fffaff;
     color-scheme: light;
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --gutter: 1rem;
+    --corner-clear: 1.3rem;
+    --edge-x: max(var(--gutter), var(--safe-l));
+    --edge-x-end: max(var(--gutter), var(--safe-r));
+    --edge-b: max(0.5rem, calc(var(--safe-b) - 12px));
+    --scroll-pad-top: 0px;
+    --scroll-pad-bottom: 0px;
+    --primary-text: #0a6f75;
 }
 
 .dark {
@@ -260,6 +284,7 @@
     --critical: #ff7a7e;
     --critical-foreground: #241523;
     color-scheme: dark;
+    --primary-text: #5bd0d6;
 }
 
 @layer components {
@@ -398,15 +423,38 @@
     min-height: 44px;
     }
   [data-slot="tabs-list"] {
-    min-height: 44px;
+    min-height: 50px;
     }
   [data-slot="tabs-trigger"] {
-    min-height: 38px;
+    min-height: 44px;
+    min-width: 44px;
     }
   [data-slot="dialog-close"] {
     min-height: 44px;
     min-width: 44px;
     }
+  [data-slot="input"], [data-slot="command-input"], [data-slot="select-trigger"] {
+    min-height: 44px;}
+  [data-slot="toggle"] {
+    min-height: 44px;
+    min-width: 44px;}
+  [data-slot="toggle-group-item"] {
+    min-height: 44px;
+    min-width: 44px;}
+  [data-slot="checkbox"]::after, [data-slot="switch"]::after, a[data-slot="badge"]::after, button[data-slot="badge"]::after {
+    content: "";
+    position: absolute;
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: 100%;
+    height: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    transform: translate(-50%, -50%);}
+  a[data-slot="badge"], button[data-slot="badge"] {
+    position: relative;
+    overflow: visible;}
 }
 
 @custom-variant wco (&:is(.wco, .wco *));
@@ -444,7 +492,8 @@
     --sidebar-border: #e4e4e7;
     --sidebar-ring: #1b4ed8;
     --glass-surface: rgba(255, 255, 255, 0.74);
-    --glass-fallback: #f4f4f5;}
+    --glass-fallback: #f4f4f5;
+    --primary-text: #1b4ed8;}
   [data-theme="default"].dark {
     --background: #0a0a0a;
     --foreground: #f5f5f5;
@@ -479,7 +528,8 @@
     --sidebar-border: #141414;
     --sidebar-ring: #346bf1;
     --glass-surface: rgba(17, 17, 17, 0.74);
-    --glass-fallback: #1a1b1b;}
+    --glass-fallback: #1a1b1b;
+    --primary-text: #4275f1;}
   [data-theme="t3-chat"] {
     --background: #fdf7fd;
     --foreground: #501854;
@@ -514,7 +564,8 @@
     --sidebar-border: #eceae9;
     --sidebar-ring: #db2777;
     --glass-surface: rgba(255, 255, 255, 0.74);
-    --glass-fallback: #f3e6f5;}
+    --glass-fallback: #f3e6f5;
+    --primary-text: #d12675;}
   [data-theme="t3-chat"].dark {
     --background: #1f1a24;
     --foreground: #f9f8fb;
@@ -549,7 +600,8 @@
     --sidebar-border: #322028;
     --sidebar-ring: #db2777;
     --glass-surface: rgba(16, 10, 14, 0.74);
-    --glass-fallback: #29232d;}
+    --glass-fallback: #29232d;
+    --primary-text: #ca709b;}
   [data-theme="grove"] {
     --background: #f3f7f4;
     --foreground: #241523;
@@ -584,7 +636,8 @@
     --sidebar-border: #cbd3d0;
     --sidebar-ring: #1b7d50;
     --glass-surface: rgba(231, 233, 232, 0.74);
-    --glass-fallback: #e6f0ea;}
+    --glass-fallback: #e6f0ea;
+    --primary-text: #8f6410;}
   [data-theme="grove"].dark {
     --background: #1b2821;
     --foreground: #fffaff;
@@ -619,7 +672,8 @@
     --sidebar-border: #6f7a75;
     --sidebar-ring: #69d69a;
     --glass-surface: rgba(68, 77, 73, 0.74);
-    --glass-fallback: #253e31;}
+    --glass-fallback: #253e31;
+    --primary-text: #e3b34e;}
   [data-theme="ocean"] {
     --background: #f5f7f8;
     --foreground: #241523;
@@ -654,7 +708,8 @@
     --sidebar-border: #cdd2d9;
     --sidebar-ring: #2672af;
     --glass-surface: rgba(232, 233, 235, 0.74);
-    --glass-fallback: #e8eff4;}
+    --glass-fallback: #e8eff4;
+    --primary-text: #0a6f75;}
   [data-theme="ocean"].dark {
     --background: #17212b;
     --foreground: #fffaff;
@@ -689,7 +744,8 @@
     --sidebar-border: #6d757f;
     --sidebar-ring: #70b9ee;
     --glass-surface: rgba(65, 72, 81, 0.74);
-    --glass-fallback: #233544;}
+    --glass-fallback: #233544;
+    --primary-text: #5bd0d6;}
   [data-theme="ember"] {
     --background: #f9f7f5;
     --foreground: #241523;
@@ -724,7 +780,8 @@
     --sidebar-border: #dad0ce;
     --sidebar-ring: #ae552a;
     --glass-surface: rgba(236, 233, 233, 0.74);
-    --glass-fallback: #f4ede9;}
+    --glass-fallback: #f4ede9;
+    --primary-text: #b23535;}
   [data-theme="ember"].dark {
     --background: #291e1a;
     --foreground: #fffaff;
@@ -759,7 +816,8 @@
     --sidebar-border: #7e716e;
     --sidebar-ring: #f09a64;
     --glass-surface: rgba(79, 69, 67, 0.74);
-    --glass-fallback: #432e23;}
+    --glass-fallback: #432e23;
+    --primary-text: #f78a7a;}
   [data-theme="iris"] {
     --background: #f8f7f9;
     --foreground: #241523;
@@ -794,7 +852,8 @@
     --sidebar-border: #d5d0db;
     --sidebar-ring: #7253b9;
     --glass-surface: rgba(235, 233, 237, 0.74);
-    --glass-fallback: #f0edf6;}
+    --glass-fallback: #f0edf6;
+    --primary-text: #a82c87;}
   [data-theme="iris"].dark {
     --background: #1d1929;
     --foreground: #fffaff;
@@ -829,7 +888,8 @@
     --sidebar-border: #736d7e;
     --sidebar-ring: #9d7df2;
     --glass-surface: rgba(69, 66, 80, 0.74);
-    --glass-fallback: #2d2643;}
+    --glass-fallback: #2d2643;
+    --primary-text: #f099d8;}
 
 @media (display-mode: standalone) {
   :root {
@@ -872,6 +932,8 @@
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--glass-fallback) !important;}
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--glass-fallback) !important;}}
 
 @utility dialog-glass {
@@ -879,6 +941,8 @@
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     border-color: color-mix(in srgb, var(--color-foreground) 10%, transparent);
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--color-popover) !important;}
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--color-popover) !important;}}
 
@@ -888,9 +952,40 @@
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
     border: 1px solid color-mix(in srgb, var(--color-foreground) 10%, transparent);
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--color-popover) !important;}
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     background: var(--color-popover) !important;}}
 
 @utility surface-grain {
     background-image: var(--surface-grain);
     background-repeat: repeat;
     background-size: var(--surface-grain-size);}
+
+@media (prefers-contrast: more) {
+  :root:root:root, [data-theme][data-theme][data-theme], .dark.dark.dark {
+    --border: color-mix(in srgb, var(--foreground) 70%, var(--background));
+    --input: color-mix(in srgb, var(--foreground) 70%, var(--background));
+    --muted-foreground: color-mix(in srgb, var(--foreground) 90%, var(--background));}}
+
+@utility px-edge {
+    padding-left: var(--edge-x);
+    padding-right: var(--edge-x-end);}
+
+@utility pb-edge {
+    padding-bottom: var(--edge-b);}
+
+@utility inset-corner-br {
+    right: max(var(--corner-clear), var(--safe-r));
+    bottom: var(--edge-b);}
+
+@utility min-h-app {
+    min-height: 100dvh;
+  @supports not (min-height: 100dvh) {
+    min-height: 100vh;}}
+  html {
+    scroll-padding-top: var(--scroll-pad-top);
+    scroll-padding-bottom: var(--scroll-pad-bottom);}
+
+@supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+  html {
+    font-size: calc(100% * var(--dt-scale, 1));}}

@@ -20,7 +20,7 @@
   },
   "registries": {
     "@frontend": {
-      "url": "https://raw.githubusercontent.com/deanjstone/frontend/v3.44.1/r/{name}.json"
+      "url": "https://raw.githubusercontent.com/deanjstone/frontend/v3.45.2/r/{name}.json"
     }
   }
 }
