@@ -31,6 +31,15 @@ for unit_path in "$SRC_DIR"/*.service "$SRC_DIR"/*.timer; do
   echo "link-units: $dest_path -> $unit_path"
 done
 
+# The enable link (timers.target.wants) is a second symlink to the timer. Repoint one that exists,
+# so a timer enabled from a retired checkout follows the new unit. A timer that is not enabled has
+# no such link and none is created, so a disabled timer stays disabled.
+wants_link="$DEST_DIR/timers.target.wants/$TIMER_UNIT"
+if [[ -L "$wants_link" ]]; then
+  ln -sfn "$DEST_DIR/$TIMER_UNIT" "$wants_link"
+  echo "link-units: repointed the enable link $wants_link -> $DEST_DIR/$TIMER_UNIT"
+fi
+
 "$SYSTEMCTL_BIN" --user daemon-reload
 
 timer_state="$("$SYSTEMCTL_BIN" --user is-enabled "$TIMER_UNIT" 2>/dev/null || true)"

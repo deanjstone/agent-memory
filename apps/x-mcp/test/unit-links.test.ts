@@ -89,12 +89,42 @@ describe("link-units.sh", () => {
     expect(result.output).toContain("x-daily-pull.timer");
     expect(readFileSync(join(dest, "x-daily-pull.timer"), "utf8")).toBe("hand-written\n");
   });
+
+  it("repoints an enable link that still points into a retired checkout", () => {
+    const retired = join(root, "retired-checkout", "x-daily-pull.timer");
+    mkdirSync(join(root, "retired-checkout"), { recursive: true });
+    writeFileSync(retired, "[Timer]\n");
+    const wants = join(dest, "timers.target.wants");
+    mkdirSync(wants, { recursive: true });
+    symlinkSync(retired, join(wants, "x-daily-pull.timer"));
+
+    expect(run(linkScript, [src, dest]).status).toBe(0);
+    expect(readlinkSync(join(wants, "x-daily-pull.timer"))).toBe(join(dest, "x-daily-pull.timer"));
+  });
+
+  it("creates no enable link for a timer that is not enabled", () => {
+    writeFileSync(stubEnabled, "disabled\n");
+    expect(run(linkScript, [src, dest]).status).toBe(0);
+    expect(existsSync(join(dest, "timers.target.wants", "x-daily-pull.timer"))).toBe(false);
+  });
+
+  it("refuses units that resolve inside a CI runner workspace", () => {
+    const runnerSrc = join(root, "actions-runner", "_work", "agent-memory", "agent-memory", "apps", "x-mcp", "systemd");
+    mkdirSync(runnerSrc, { recursive: true });
+    writeFileSync(join(runnerSrc, "x-daily-pull.service"), "[Service]\n");
+    writeFileSync(join(runnerSrc, "x-daily-pull.timer"), "[Timer]\n");
+    const result = run(linkScript, [runnerSrc, dest]);
+    expect(result.status).not.toBe(0);
+    expect(result.output).toContain("CI runner workspace");
+  });
 });
 
 describe("deploy.sh wiring", () => {
-  it("links the checkout's units into the user unit directory on every deploy", () => {
+  it("copies the units into the runtime directory and links them from there", () => {
     const deploy = readFileSync(join(packageDir, "deploy.sh"), "utf8");
-    expect(deploy).toContain('scripts/link-units.sh" "${SRC_DIR}/systemd" "${HOME}/.config/systemd/user"');
+    expect(deploy).toContain('rsync -a --delete "${SRC_DIR}/systemd/" "${RUNTIME_DIR}/systemd/"');
+    expect(deploy).toContain('scripts/link-units.sh" "${RUNTIME_DIR}/systemd" "${HOME}/.config/systemd/user"');
+    expect(deploy).not.toContain('link-units.sh" "${SRC_DIR}/systemd"');
   });
 });
 
