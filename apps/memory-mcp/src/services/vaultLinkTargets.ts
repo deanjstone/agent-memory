@@ -5,7 +5,10 @@
 // Resolves the way the vault's lint does (scripts/vault_lint.py, Resolver): a file name or a path
 // suffix, with or without .md, case-insensitive; then, failing that, a frontmatter `name:`.
 import { execFile } from "node:child_process";
+import path from "node:path";
 import { promisify } from "node:util";
+import { CAIRN_MEMORY_SUBDIR } from "../utils/vaultPaths.js";
+import { safeDecode } from "../utils/wikilinks.js";
 
 const execFileAsync = promisify(execFile);
 // A vault of ~15k tracked files lists to about 1 MB; leave room for it to grow.
@@ -16,9 +19,30 @@ export interface VaultLinkTargets {
   fileNamed(target: string): boolean;
   /** A tracked .md file whose frontmatter `name:` is `target`. Asks git grep, so call it only for a miss. */
   frontmatterNamed(target: string): Promise<boolean>;
+  /**
+   * Whether a vault-internal markdown `.md` href written inside `fromDir` (default `MEMORY`)
+   * resolves to a tracked non-hidden file, matching cairn's `reachability_lint.py`
+   * (root-relative first, then doc-relative, case-insensitive; memory-mcp#218).
+   */
+  resolvesHref?(href: string, fromDir?: string, excludedPaths?: ReadonlySet<string>): boolean;
 }
 
 const NO_MATCH_EXIT_CODE = 1;
+
+/**
+ * Lowercased vault-relative posix paths a markdown `.md` href from `fromDir` may resolve to
+ * under `reachability_lint.py`'s `_resolve_md_target`: root-relative and doc-relative.
+ */
+export function vaultHrefCandidates(href: string, fromDir: string = CAIRN_MEMORY_SUBDIR): string[] {
+  const withoutAnchor = safeDecode(href.trim().split("#")[0]);
+  if (!withoutAnchor) return [];
+  const rootRelative = path.posix.normalize(withoutAnchor).replace(/^\.\//, "").toLowerCase();
+  const docRelative = path.posix
+    .normalize(fromDir ? path.posix.join(fromDir, withoutAnchor) : withoutAnchor)
+    .replace(/^\.\//, "")
+    .toLowerCase();
+  return rootRelative === docRelative ? [rootRelative] : [rootRelative, docRelative];
+}
 
 function addNameForms(names: Set<string>, relPath: string): void {
   const lowered = relPath.toLowerCase();
@@ -41,14 +65,22 @@ export async function vaultLinkTargets(vault: string): Promise<VaultLinkTargets>
   // -z: without it git quotes and escapes a path with non-ASCII characters, so such a page never matched.
   const { stdout } = await execFileAsync("git", ["ls-files", "-z"], { cwd: vault, maxBuffer: GIT_MAX_BUFFER });
   const names = new Set<string>();
+  const trackedPaths = new Set<string>();
   for (const relPath of stdout.split("\0")) {
-    if (relPath !== "" && !isHidden(relPath)) addNameForms(names, relPath);
+    if (relPath !== "" && !isHidden(relPath)) {
+      addNameForms(names, relPath);
+      trackedPaths.add(relPath.toLowerCase());
+    }
   }
 
   return {
     fileNamed: (target) => {
       const key = target.trim().toLowerCase().replace(/\.md$/, "");
       return names.has(key);
+    },
+    resolvesHref: (href, fromDir = CAIRN_MEMORY_SUBDIR, excludedPaths) => {
+      const candidates = vaultHrefCandidates(href, fromDir);
+      return candidates.some((candidate) => trackedPaths.has(candidate) && !excludedPaths?.has(candidate));
     },
     frontmatterNamed: async (target) => {
       const name = escapeRegex(target.trim());

@@ -11,6 +11,7 @@ import {
   resolveRelatedMemories,
   splitLinksSection,
 } from "../../src/utils/memoryLinks.js";
+import { markdownFileRefs, wikilinkRefs } from "../../src/utils/wikilinks.js";
 import type { Memory, SearchResult } from "../../src/types.js";
 
 function mem(
@@ -211,7 +212,57 @@ describe("resolveRelatedMemories", () => {
     });
 
     expect(result.resolved.map((r) => r.key)).toEqual(["pattern/beta", "fact/alpha"]);
-    expect(result.resolved[1].markdown).toBe("[Alpha \\[v1\\]](fact_alpha.md)");
+    expect(result.resolved[1].markdown).toBe("[Alpha (v1)](fact_alpha.md)");
+    expect(markdownFileRefs(result.resolved[1].markdown).map((ref) => ref.target)).toEqual(["fact_alpha"]);
+  });
+
+  it("produces vault-safe links when a target title contains a markdown link cut by the 80-char slice (memory-mcp#218)", () => {
+    const target = mem("pattern_skill_bypass_deploy_todo_issues", {
+      type: "pattern",
+      content:
+        "2026-08-09 usage audit ([methodology_skill_usage_audit_pattern](methodology_skill_usage_audit_pattern.md)) found:\n\nBody.",
+    });
+    const result = resolveRelatedMemories({
+      key: "fact/caller",
+      isTyped: true,
+      explicit: ["pattern_skill_bypass_deploy_todo_issues"],
+      allMemories: [target],
+      searchHits: [],
+    });
+
+    expect(result.resolved).toHaveLength(1);
+    const md = result.resolved[0].markdown;
+    expect(md).toBe(
+      "[2026-08-09 usage audit (methodology_skill_usage_audit_pattern) found:](pattern_skill_bypass_deploy_todo_issues.md)"
+    );
+    expect(markdownFileRefs(`- Related: ${md}`).map((ref) => ref.target)).toEqual([
+      "pattern_skill_bypass_deploy_todo_issues",
+    ]);
+    expect(wikilinkRefs(`- Related: ${md}`)).toEqual([]);
+  });
+
+  it("strips backticks and brackets from related labels so truncated code spans or wikilinks never break sibling links (memory-mcp#218)", () => {
+    const withBacktick = mem("fact/backtick-cut", {
+      type: "fact",
+      content:
+        "CONTEXT's `Reachability Lint` workflow fails on any `[[wikilink]]` in `02.MEMORY/long-folder-name.md`",
+    });
+    const sibling = mem("fact/sibling", {
+      type: "fact",
+      content: "Plain sibling title",
+    });
+    const result = resolveRelatedMemories({
+      key: "fact/caller",
+      isTyped: true,
+      explicit: ["fact/backtick-cut", "fact/sibling"],
+      allMemories: [withBacktick, sibling],
+      searchHits: [],
+    });
+
+    const line = `- Related: ${result.resolved.map((r) => r.markdown).join(", ")}`;
+    expect(line).not.toContain("`");
+    expect(markdownFileRefs(line).map((ref) => ref.target)).toEqual(["fact_backtick_cut", "fact_sibling"]);
+    expect(wikilinkRefs(line)).toEqual([]);
   });
 });
 

@@ -232,8 +232,9 @@ async function danglingLinkNote(content: string, allMemories: () => Promise<Memo
   return notes.length > 0 ? notes.join("\n\n") : undefined;
 }
 
-// memory-mcp#183. A store row can outlive its page (consolidation deletes the file), so the
-// keys among `candidates` with no page are found before linking. If the vault cannot be read,
+// memory-mcp#183, #218. A store row can outlive its page (consolidation deletes the file, or
+// only an ARCHIVE/ copy remains), so the keys among `candidates` whose doc-relative link from
+// MEMORY/ does not resolve in the vault are dropped before linking. If the vault cannot be read,
 // none is verified and no related link is written.
 async function keysWithoutPage(candidates: readonly Memory[], load: () => Promise<VaultLinkTargets>): Promise<Set<string>> {
   try {
@@ -241,7 +242,11 @@ async function keysWithoutPage(candidates: readonly Memory[], load: () => Promis
     const missing = new Set<string>();
     for (const row of candidates) {
       const fileName = linkFileName(row);
-      if (vault.fileNamed(fileName) || (await vault.frontmatterNamed(fileName.replace(/\.md$/, "")))) continue;
+      if (vault.resolvesHref) {
+        if (vault.resolvesHref(fileName)) continue;
+      } else if (vault.fileNamed(fileName) || (await vault.frontmatterNamed(fileName.replace(/\.md$/, "")))) {
+        continue;
+      }
       missing.add(row.key);
     }
     return missing;
