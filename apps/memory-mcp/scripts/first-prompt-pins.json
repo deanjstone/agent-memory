@@ -1,0 +1,21 @@
+{
+  "_about": "Example pins shipped with the public tree. A host's real pins live in its installed runtime's scripts/first-prompt-pins.json and are preserved across fetch-install. Edit this list to change the pins; no code change. Keys must match the store's memory key. A key the store does not have is skipped; an unreadable file falls back to recent-only.",
+  "pins": [
+    {
+      "key": "example_pin_alpha",
+      "why": "Example: the most downgraded pin."
+    },
+    {
+      "key": "example_pin_beta",
+      "why": "Example: a second pin."
+    },
+    {
+      "key": "example_pin_gamma",
+      "why": "Example: a third pin."
+    },
+    {
+      "key": "example_pin_delta",
+      "why": "Example: a fourth pin."
+    }
+  ]
+}

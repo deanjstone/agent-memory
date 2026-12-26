@@ -1,0 +1,70 @@
+x-mcp
+============
+
+This package is a vendored, modified snapshot of:
+
+    x-mcp — https://github.com/Barresider/x-mcp
+    Copyright (c) 2024 Barresider
+    Licensed under the MIT License (see LICENSE-MIT)
+    Snapshot taken from commit 77817e4898367d5f00f59f79621b46ae71b180fb
+
+The upstream code remains under the MIT licence. Its licence text and copyright
+notice are retained unchanged in LICENSE-MIT.
+
+The changes and additions made in this repository are licensed under the
+Apache License, Version 2.0 (see LICENSE). The upstream MIT code is not
+relicensed.
+
+Statement of changes
+--------------------
+
+The snapshot was taken to obtain the Playwright session handling and the post
+scraping layer. It has been modified substantially:
+
+Removed (the entire write surface, plus deployment scaffolding not used here):
+  - src/behaviors/interact-with-post.ts
+  - src/behaviors/interact-with-comment.ts
+  - src/behaviors/upload-media.ts
+  - src/behaviors/click-compose.ts
+  - src/behaviors/go-home.ts
+  - src/behaviors/wait-secs.ts
+  - src/behaviors/scroll-down.ts
+  - the 14 mutation tools formerly registered in src/mcp.ts
+  - the corresponding mutation commands in src/cli.ts
+  - the automated login itself: doLogin(), login(), getUnauthenticatedPage()
+    and saveState() in src/behaviors/login.ts, and the `login` CLI command.
+    X replaced the login flow with an email-OTP onboarding API that the
+    vendored code does not speak, and scripted sign-in is currently refused by
+    X ("not allowed to log in at this time"). Sessions are imported instead.
+    See AGENTS.md for the mapped flow.
+  - Dockerfile, docker-compose.yml, railway.toml, .release-it.json,
+    playwright.config.ts, package-lock.json, .github/, CHANGELOG.md,
+    CONTRIBUTING.md, test.jpg
+
+Added:
+  - src/scrapers/bookmarks-scraper.ts — reads the signed-in account's own
+    bookmarks. Upstream had no way to do this.
+  - src/tools.ts — the tool surface as data, so the read-only contract can be
+    asserted in tests. Each tool's input is one Zod schema; the advertised
+    JSON Schema is derived from it with z.toJSONSchema rather than written a
+    second time, as upstream did.
+  - src/bookmark-json.ts — bookmark serialisation in the shape expected by
+    the vault's old scripts/x_bookmarks_ingest.mjs.
+  - test/ — vitest suites covering the above.
+  - src/auth-import.ts — builds a Playwright storage state from a browser
+    cookie export, replacing the removed automated login.
+  - the `import-cookies` and `check` CLI commands.
+  - deploy.sh — runtime install (no credential handling; see AGENTS.md).
+
+Changed:
+  - src/mcp.ts rewritten around the read-only tool set.
+  - src/cli.ts reduced to `import-cookies`, `check` and `bookmarks`.
+  - Every console.log() in the vendored sources replaced with console.error().
+    On the stdio transport, stdout carries the JSON-RPC stream; upstream's
+    progress logging wrote to stdout and corrupted it.
+  - scrape_timeline no longer reports an average engagement of "NaN%" for an
+    empty timeline.
+  - src/types.ts: TweetWithMedia dropped along with the posting path.
+  - getAuthenticatedPage now raises SessionError when no session is installed
+    or the installed one has expired, rather than silently attempting a login,
+    and recognises X's new signed-out redirect target (/i/jf/onboarding).

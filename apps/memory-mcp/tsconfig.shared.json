@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src/utils",
+    "outDir": "dist/scripts",
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": [
+    "src/utils/contentHash.ts",
+    "src/utils/envFile.ts",
+    "src/utils/frontmatter.ts",
+    "src/utils/mirrorFileName.ts",
+    "src/utils/snapshot.ts",
+    "src/utils/vaultPaths.ts"
+  ]
+}

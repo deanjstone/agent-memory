@@ -1,0 +1,55 @@
+{
+  "name": "memory-mcp",
+  "version": "1.14.0",
+  "description": "Cloud-backed MCP memory server — stdio (Claude Code local) + CF Workers (remote HTTP)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/index.js",
+  "packageManager": "pnpm@12.13.0",
+  "scripts": {
+    "prebuild": "wrangler types",
+    "build": "tsc && pnpm run build:shared && tsc -p tsconfig.scripts.json",
+    "build:src": "tsc",
+    "build:scripts": "pnpm run build:shared && tsc -p tsconfig.scripts.json",
+    "build:shared": "tsc -p tsconfig.shared.json",
+    "pretypecheck": "wrangler types",
+    "typecheck": "tsc --noEmit && pnpm run build:shared && tsc -p tsconfig.scripts.json --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "start": "node dist/index.js",
+    "dev": "wrangler dev",
+    "deploy": "bash scripts/require-deploy-checkout.sh && tsx scripts/render-wrangler.ts && wrangler deploy --config wrangler.deploy.jsonc",
+    "db:migrate": "bash scripts/require-deploy-checkout.sh && tsx scripts/render-wrangler.ts && wrangler d1 migrations apply DB --remote --config wrangler.deploy.jsonc",
+    "sync": "node dist/scripts/sync-bidirectional.js",
+    "sync-snapshot": "node dist/scripts/sync-snapshot.js",
+    "reconcile": "node dist/reconcile.js",
+    "reindex": "node dist/reindex.js",
+    "backfill-topics": "node dist/scripts/backfill-topics.js",
+    "scope-signal": "node dist/scope-signal.js",
+    "check": "bash scripts/check.sh",
+    "lint": "oxlint --type-aware ."
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.2.3",
+    "@modelcontextprotocol/sdk": "^1.32.0",
+    "@supabase/supabase-js": "^2.49.0",
+    "hono": "^4.13.16",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.20.3",
+    "@oxlint/plugins": "1.78.0",
+    "@semantic-release/github": "^11.0.1",
+    "@types/node": "^22.0.0",
+    "oxlint": "1.78.0",
+    "oxlint-tsgolint": "7.0.2004",
+    "semantic-release": "^24.2.3",
+    "tsx": "^4.19.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.105.0"
+  },
+  "private": true
+}

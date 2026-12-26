@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+Thumbs.db
+.tmp-runtime-*/
+
+# Local wrangler dev secrets — never committed
+.dev.vars*
+worker-configuration.d.ts
+
+# Rendered at deploy time from wrangler.jsonc (scripts/render-wrangler.ts); holds the D1 database id
+wrangler.deploy.jsonc

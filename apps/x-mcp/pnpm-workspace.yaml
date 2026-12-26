@@ -1,0 +1,13 @@
+# pnpm 12 fails an install that has a dependency with an unreviewed build script.
+# esbuild (pulled in by vitest) ships its binary as a platform package, so its install
+# script is not needed.
+allowBuilds:
+  esbuild: false
+
+# GHSA-p4f5-76q4-ffq7: the dev server of vite < 7.3.8 permits remote code execution.
+# vite is pulled in only by vitest, so pin the transitive copy to the first patched release.
+overrides:
+  vite: 7.3.8
+  # GHSA-ghv9-86vm-4v8m: cross-spawn 7.0.x runs batch files on Windows with command injection.
+  # Pinned to the first patched release; it is reached only through the MCP SDK and execa.
+  cross-spawn: 7.1.1

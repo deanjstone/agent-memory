@@ -1,0 +1,16 @@
+[Unit]
+Description=Vault sync timer — publishes vault commits every 15 minutes
+
+[Timer]
+# Every 15 minutes rather than daily: the vaults take ~61 auto-commits/day, and
+# the failure this replaces got worse the longer it went unnoticed. A short
+# cadence keeps any single missed run cheap.
+OnCalendar=*:0/15
+# Fire shortly after boot/resume too, so a laptop that was asleep at the
+# scheduled minute still syncs rather than silently skipping.
+OnBootSec=2min
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

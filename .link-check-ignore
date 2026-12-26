@@ -1,0 +1,12 @@
+# Files whose placeholder domain and host link-check would read as literals.
+# Exact paths only, one per line. Checked against the remaining hits of link-check --mode block.
+# The real domain and tailnet host are still caught by the scrub scan.
+apps/memory-mcp/.env.example
+apps/memory-mcp/.gitleaks.toml
+apps/memory-mcp/src/resources/knowledge.ts
+apps/memory-mcp/src/services/embedding.ts
+apps/memory-mcp/src/services/httpMemoryService.ts
+apps/memory-mcp/supabase/config.toml
+apps/quick-capture/.gitleaks.toml
+apps/quick-capture/links.json
+apps/x-mcp/.gitleaks.toml

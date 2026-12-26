@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bookmark to reference memory</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: var(--background, #f5f7f8);
+      --ink: var(--foreground, #241523);
+      --soft: var(--muted-foreground, #6f6873);
+      --teal: var(--primary, #0a6f75);
+      --rule: var(--border, #cdd4dc);
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --paper: var(--background, #14181c);
+        --ink: var(--foreground, #e8eaed);
+        --soft: var(--muted-foreground, #9aa3ad);
+        --teal: var(--primary, #4fc3c8);
+        --rule: var(--border, #2c343c);
+      }
+    }
+    :root[data-theme="dark"] {
+      --paper: var(--background, #14181c);
+      --ink: var(--foreground, #e8eaed);
+      --soft: var(--muted-foreground, #9aa3ad);
+      --teal: var(--primary, #4fc3c8);
+      --rule: var(--border, #2c343c);
+    }
+    body { font-family: var(--sans); background: var(--paper); color: var(--ink); padding: 16px; }
+    .frame { max-width: 696px; }
+    .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); margin-bottom: 4px; }
+    h1 { font-size: 20px; font-weight: 600; line-height: 1.2; margin-bottom: 8px; }
+    .lede { font-size: 13px; line-height: 1.45; color: var(--soft); margin-bottom: 12px; }
+    .scroll { overflow-x: auto; }
+    svg { width: 100%; min-width: 696px; display: block; }
+    .src { font-size: 11px; line-height: 1.5; color: var(--soft); margin-top: 12px; }
+    .src a { color: var(--teal); }
+    .src code { font-family: var(--mono); font-size: 10px; }
+    .divider { stroke: var(--rule); stroke-width: 1; }
+    .lane { fill: var(--soft); font-family: var(--mono); font-size: 9px; letter-spacing: .12em; }
+    .flow { fill: none; stroke: var(--soft); stroke-width: 1.2; }
+    .dashed { stroke-dasharray: 5,4; }
+    .gate { fill: none; stroke: var(--teal); stroke-width: 1.6; }
+    .mask { fill: var(--paper); }
+    .tag { fill: var(--soft); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; }
+    .tag.teal { fill: var(--teal); }
+    .node { fill: var(--paper); stroke: var(--ink); stroke-width: 1; }
+    .node.focal { fill: color-mix(in srgb, var(--teal) 14%, var(--paper)); stroke: var(--teal); stroke-width: 1.6; }
+    .node.ext { stroke-dasharray: 4,3; }
+    .step:target .node { stroke: var(--teal); stroke-width: 2.6; fill: color-mix(in srgb, var(--teal) 22%, var(--paper)); }
+    .name { fill: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 600; text-anchor: middle; }
+    .sub { fill: var(--soft); font-family: var(--mono); font-size: 9px; text-anchor: middle; }
+    .note { fill: var(--soft); font-family: var(--sans); font-size: 11px; font-style: italic; }
+    .key { fill: var(--soft); font-family: var(--sans); font-size: 10px; }
+    .head-soft { fill: var(--soft); }
+    .head-teal { fill: var(--teal); }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Main flow</p>
+    <h1>Bookmark to reference memory</h1>
+    <p class="lede">The daily pull reads the agent account&#x27;s newest bookmarks, writes notes to the vault inbox through a gated publish, then distils each post into a per-subject reference memory.</p>
+    <div class="scroll">
+    <svg viewBox="0 0 696 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ingest-title ingest-desc">
+      <title id="ingest-title">Bookmark to reference memory</title>
+      <desc id="ingest-desc">The daily pull reads bookmarks with the imported session, skips posts already in the vault, fetches threads, articles and images, and publishes notes through a scratch worktree gated by the vault&#x27;s own check. Distil then files each new post under a reference memory through memory_remember; an expired session files a re-auth issue instead.</desc>
+      <defs>
+        <marker id="ingest-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="head-soft" points="0 0, 8 3, 0 6"/></marker>
+        <marker id="ingest-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="head-teal" points="0 0, 8 3, 0 6"/></marker>
+      </defs>
+      <line class="divider" x1="8" y1="16" x2="688" y2="16"/>
+      <line class="divider" x1="8" y1="96" x2="688" y2="96"/>
+      <line class="divider" x1="8" y1="176" x2="688" y2="176"/>
+      <line class="divider" x1="8" y1="256" x2="688" y2="256"/>
+      <line class="divider" x1="72" y1="16" x2="72" y2="256"/>
+      <text class="lane" x="12" y="60">READ</text>
+      <text class="lane" x="12" y="140">WRITE</text>
+      <text class="lane" x="12" y="220">MEMORY</text>
+      <path class="flow dashed" d="M 224,56 L 200,56" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 344,56 L 368,56" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 488,56 L 512,56" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 572,80 L 572,112" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 512,136 L 488,136" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 368,136 L 344,136" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 224,136 L 200,136" marker-end="url(#ingest-arrow)"/>
+      <path class="flow" d="M 140,160 L 140,192" marker-end="url(#ingest-arrow)"/>
+      <g id="step-ingest-reauth" class="step">
+      <rect class="node ext" x="80" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="53">Re-auth issue</text>
+      <text class="sub" x="140" y="68">session expired</text>
+      </g>
+      <g id="step-ingest-read" class="step">
+      <rect class="node" x="224" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="53">Read bookmarks</text>
+      <text class="sub" x="284" y="68">newest 20, session</text>
+      </g>
+      <g id="step-ingest-skip" class="step">
+      <rect class="node" x="368" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="53">Skip known</text>
+      <text class="sub" x="428" y="68">post_id, source URL</text>
+      </g>
+      <g id="step-ingest-fetch" class="step">
+      <rect class="node" x="512" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="572" y="53">Fetch detail</text>
+      <text class="sub" x="572" y="68">thread, link, images</text>
+      </g>
+      <g id="step-ingest-publish" class="step">
+      <rect class="node" x="512" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="572" y="133">Publish</text>
+      <text class="sub" x="572" y="148">scratch worktree</text>
+      </g>
+      <g id="step-ingest-check" class="step">
+      <rect class="node" x="368" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="133">Vault check</text>
+      <text class="sub" x="428" y="148">vault&#x27;s local check</text>
+      </g>
+      <g id="step-ingest-push" class="step">
+      <rect class="node" x="224" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="133">Push main</text>
+      <text class="sub" x="284" y="148">then fast-forward</text>
+      </g>
+      <g id="step-ingest-distil" class="step">
+      <rect class="node" x="80" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="133">Distil</text>
+      <text class="sub" x="140" y="148">claude CLI, 25 max</text>
+      </g>
+      <g id="step-ingest-remember" class="step">
+      <rect class="node focal" x="80" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="213">memory_remember</text>
+      <text class="sub" x="140" y="228">reference memory</text>
+      </g>
+      <text class="note" x="8" y="276">Per new bookmark: read the permalink for the full text and the author&#x27;s own self-reply thread, add the</text>
+      <text class="note" x="8" y="290">linked article when the post is thin, download images. A post already in the vault is skipped before</text>
+      <text class="note" x="8" y="304">anything is fetched.</text>
+      <text class="note" x="8" y="322">Publish takes the vault git lock, commits in a scratch worktree off origin/main, runs the vault&#x27;s own check</text>
+      <text class="note" x="8" y="336">on that exact commit, pushes main, then fast-forwards the live vault. A failing check pushes nothing, and</text>
+      <text class="note" x="8" y="350">the next run offers the same bookmarks again.</text>
+      <text class="note" x="8" y="368">An expired session (exit 2) files one needs:owner re-auth issue if none is open, skips distil and does not</text>
+      <text class="note" x="8" y="382">retry. Distil makes at most 25 calls a day and writes only through memory-mcp, never into the MEMORY folder</text>
+      <text class="note" x="8" y="396">itself.</text>
+      <rect class="node" x="8" y="426" width="14" height="10" rx="2"/>
+      <text class="key" x="28" y="435">Step</text>
+      <rect class="node focal" x="64" y="426" width="14" height="10" rx="2"/>
+      <text class="key" x="84" y="435">Recallable memory</text>
+      <rect class="node ext" x="192.4" y="426" width="14" height="10" rx="2"/>
+      <text class="key" x="212.4" y="435">Outside / on failure</text>
+      <line class="flow" x1="340.4" y1="431" x2="364.4" y2="431" marker-end="url(#ingest-arrow)"/>
+      <text class="key" x="370.4" y="435">Flow</text>
+      <line class="flow dashed" x1="412" y1="431" x2="436" y2="431" marker-end="url(#ingest-arrow)"/>
+      <text class="key" x="442" y="435">Conditional</text>
+    </svg>
+    </div>
+    <p class="src">Sources: <code>README.md</code> (ingest into the cairn vault, daily pull, distil into reference memories), <code>src/ingest/</code>, <code>src/daily/</code>, <code>src/distil/</code>.</p>
+  </div>
+</body>
+</html>

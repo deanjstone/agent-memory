@@ -1,0 +1,193 @@
+# Deploys the apps whose files changed, from the deploy branch only. Every job
+# runs on a deploy-only self-hosted runner. No job is handed a Secrets Manager token: each deploy
+# host reads its own from ~/.bws_token. A dispatch from any other ref runs no job.
+name: Deploy
+
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-memory-deploy
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: Changed apps
+    if: github.ref == 'refs/heads/deploy'
+    runs-on: ubuntu-latest
+    outputs:
+      memory-mcp: ${{ steps.filter.outputs.memory-mcp }}
+      x-mcp: ${{ steps.filter.outputs.x-mcp }}
+      quick-capture: ${{ steps.filter.outputs.quick-capture }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          # A dispatch, a new branch or an unknown base deploys every app.
+          if [ -n "${BEFORE}" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            changed="$(git diff --name-only "${BEFORE}" HEAD)"
+          else
+            changed="$(git ls-tree -r --name-only HEAD)"
+          fi
+          for app in memory-mcp x-mcp quick-capture; do
+            if grep -q "^apps/${app}/" <<<"$changed"; then
+              echo "${app}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${app}=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+  memory-mcp-worker:
+    name: memory-mcp Worker
+    needs: changes
+    if: github.ref == 'refs/heads/deploy' && needs.changes.outputs.memory-mcp == 'true'
+    runs-on: [self-hosted, homelab, deploy]
+    env:
+      NODE_OPTIONS: --max-old-space-size=1536
+    defaults:
+      run:
+        working-directory: apps/memory-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: ./.github/actions/host-pnpm
+        with:
+          working-directory: apps/memory-mcp
+      - run: pnpm install --frozen-lockfile
+      - name: Render the wrangler config
+        run: pnpm exec tsx scripts/render-wrangler.ts
+      # Migrations run before the deploy, so a failure leaves the old code on the old schema.
+      - name: Apply D1 migrations
+        run: bash scripts/bws-env.sh MEMORY_MCP_CF_D1_TOKEN=CLOUDFLARE_API_TOKEN MEMORY_MCP_CF_ACCOUNT_ID=CLOUDFLARE_ACCOUNT_ID -- pnpm exec wrangler d1 migrations apply DB --remote --config wrangler.deploy.jsonc
+      - name: Deploy to Cloudflare Workers
+        run: bash scripts/bws-env.sh MEMORY_MCP_CF_API_TOKEN=CLOUDFLARE_API_TOKEN MEMORY_MCP_CF_ACCOUNT_ID=CLOUDFLARE_ACCOUNT_ID -- pnpm exec wrangler deploy --config wrangler.deploy.jsonc
+
+  memory-mcp-release:
+    name: memory-mcp stdio release
+    needs: changes
+    if: github.ref == 'refs/heads/deploy' && needs.changes.outputs.memory-mcp == 'true'
+    runs-on: [self-hosted, homelab, deploy]
+    env:
+      NODE_OPTIONS: --max-old-space-size=1536
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: apps/memory-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: ./.github/actions/host-pnpm
+        with:
+          working-directory: apps/memory-mcp
+      - run: pnpm install --frozen-lockfile
+      - name: Build and publish the release
+        run: bash deploy.sh build-publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  memory-mcp-install:
+    name: memory-mcp host units (${{ matrix.host }})
+    needs: memory-mcp-release
+    if: github.ref == 'refs/heads/deploy'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: homelab
+            runner: [self-hosted, homelab, deploy]
+          - host: wsl2
+            runner: [self-hosted, wsl2-deploy]
+    runs-on: ${{ matrix.runner }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HOST_KIND: ${{ matrix.host }}
+    steps:
+      - name: Reach the host tools and the user systemd manager
+        run: |
+          echo "$HOME/.local/share/fnm/aliases/default/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Move the deploy copy to deploy, install units and fetch-install
+        run: |
+          exec 9> /tmp/agent-memory-deploy.lock
+          flock -w 300 9
+          cd "$HOME/repos/agent-memory"
+          git fetch --quiet origin deploy
+          git switch --detach origin/deploy
+          cd apps/memory-mcp
+          bash deploy.sh install-units "$HOST_KIND"
+          set -a
+          . "$HOME/.bws_token"
+          set +a
+          bash deploy.sh fetch-install
+      - name: Read the result back
+        run: |
+          cd "$HOME/repos/agent-memory"
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/deploy | cut -f1)"
+          for unit in memory-mcp-fetch-install.service memory-mcp-fetch-install.timer; do
+            test "$(systemctl --user show "$unit" -p LoadState --value)" = loaded
+          done
+          systemctl --user is-active memory-mcp-fetch-install.timer
+
+  x-mcp:
+    name: x-mcp
+    needs: changes
+    if: github.ref == 'refs/heads/deploy' && needs.changes.outputs.x-mcp == 'true'
+    runs-on: [self-hosted, homelab, deploy]
+    defaults:
+      run:
+        working-directory: apps/x-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: ./.github/actions/host-pnpm
+        with:
+          working-directory: apps/x-mcp
+      - run: pnpm install --frozen-lockfile
+      - run: bash deploy.sh
+        env:
+          X_MCP_DEPLOY_HOST: homelab
+
+  quick-capture:
+    name: quick-capture
+    needs: changes
+    if: github.ref == 'refs/heads/deploy' && needs.changes.outputs.quick-capture == 'true'
+    runs-on: [self-hosted, homelab, deploy]
+    env:
+      TZ: Australia/Brisbane
+    defaults:
+      run:
+        working-directory: apps/quick-capture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: ./.github/actions/host-pnpm
+        with:
+          working-directory: apps/quick-capture
+      - name: Install dependencies
+        run: |
+          pnpm --dir server install --frozen-lockfile
+          pnpm --dir web install --frozen-lockfile
+      - name: Deploy
+        run: bash deploy.sh
+        env:
+          HOMELAB_HOST: local

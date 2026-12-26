@@ -1,0 +1,31 @@
+// Test-only wrangler config for @cloudflare/vitest-pool-workers. D1 is the
+// only binding tests actually need — Vectorize and Workers AI have no local
+// simulation at all (Cloudflare-documented: both always proxy to the real
+// edge, even under `wrangler dev`/vitest), so declaring them here would make
+// every test run open a live remote connection using this machine's cached
+// Cloudflare credentials, which both risks incurring usage and reliably
+// hangs vitest's shutdown waiting for that connection to close. Vectorize and
+// Workers AI are exercised via the injected fakes in test/workers/d1.test.ts
+// instead (see src/services/vectorSearchClient.ts's VectorSearchClient/
+// EmbedClient interfaces).
+//
+// src/worker.ts therefore runs here with `env.VECTORIZE`/`env.AI` undefined,
+// and treats that as a first-class case: it passes null to setBindings() and
+// services/d1.ts skips the vector path. Before #342 it wrapped the undefined
+// bindings in their adapters instead, so every delete under test/workers/
+// logged a TypeError that no assertion looked at.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "argus-memory-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "argus-memory-mcp",
+      "database_id": "PLACEHOLDER-created-in-live-provisioning-phase",
+      "migrations_dir": "./migrations"
+    }
+  ]
+}

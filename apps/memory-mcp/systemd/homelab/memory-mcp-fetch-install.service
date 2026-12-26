@@ -1,0 +1,25 @@
+[Unit]
+Description=memory-mcp — fetch-install (pull latest release, refresh runtime)
+# A --user unit cannot order after network-online.target (it belongs to the
+# system manager), so a boot-time catch-up run can start before the network is
+# up and fail on api.github.com. Retry instead: 10 starts, 3 minutes apart,
+# then give up until the next timer run (argus#965).
+StartLimitIntervalSec=1h
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+Restart=on-failure
+RestartSec=3min
+# node/pnpm come from fnm and are NOT on a non-interactive PATH — the stable
+# alias path is required here, never a version-pinned node-versions/vX.Y.Z path.
+Environment=PATH=%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# NOT EnvironmentFile=. Homelab's ~/.bws_token uses `export KEY=value` shell
+# syntax (WSL2's is bare `KEY=value`), which systemd's parser rejects — and it
+# logs the whole rejected line, token value included, to the journal. Sourcing
+# it in a shell never hands the file to systemd, so nothing is echoed. The two
+# envs' units differ here for that reason; do not "unify" them by pointing this
+# one at EnvironmentFile= without first checking the token file's syntax.
+ExecStart=/bin/bash -c 'set -a; . "$HOME/.bws_token"; set +a; exec bash "$HOME/repos/memory-mcp/deploy.sh" fetch-install'
+StandardOutput=journal
+StandardError=journal

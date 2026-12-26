@@ -1,0 +1,158 @@
+# Root CI for the agent-memory cut (one repo, apps under apps/<name>). Path-filtered: an app's jobs run
+# only when a file under its folder changed. Every job runs on a GitHub-hosted runner, so a pull request
+# never reaches a self-hosted machine. No job reads a secret; no job passes BWS_ACCESS_TOKEN.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      memory-mcp: ${{ steps.filter.outputs.memory-mcp }}
+      x-mcp: ${{ steps.filter.outputs.x-mcp }}
+      quick-capture: ${{ steps.filter.outputs.quick-capture }}
+      config-hooks: ${{ steps.filter.outputs.config-hooks }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BASE}" ] || [ "${BASE}" = "0000000000000000000000000000000000000000" ]; then
+            changed="$(git ls-tree -r --name-only HEAD)"
+          else
+            changed="$(git diff --name-only "${BASE}" HEAD)"
+          fi
+          for app in memory-mcp x-mcp quick-capture; do
+            if printf '%s\n' "$changed" | grep -q "^apps/${app}/\|^LICENSE$\|^\.github/workflows/ci\.yml$"; then
+              echo "${app}=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "${app}=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+          if printf '%s\n' "$changed" | grep -q "^config-hooks/\|^\.github/workflows/ci\.yml$"; then
+            echo "config-hooks=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "config-hooks=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  scrub:
+    name: Scrub scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install gitleaks
+        run: bash apps/quick-capture/scripts/ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks-bin" && echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      # Each app keeps its own rules and allowlists; everything outside apps/ uses quick-capture's.
+      - name: Scan the whole tree
+        run: |
+          set -uo pipefail
+          result=0
+          scan() { (cd "$1" && gitleaks dir . --config "$2" --redact=100 --no-banner --exit-code 1) || result=1; }
+          for app in memory-mcp x-mcp quick-capture; do
+            scan "apps/${app}" .gitleaks.toml
+          done
+          rest="$(mktemp -d)"
+          git archive HEAD -- . ':!apps' | tar -x -C "$rest"
+          scan "$rest" "$GITHUB_WORKSPACE/apps/quick-capture/.gitleaks.toml"
+          exit "$result"
+
+  memory-mcp:
+    name: memory-mcp
+    if: needs.changes.outputs.memory-mcp == 'true'
+    runs-on: ubuntu-latest
+    needs: changes
+    defaults:
+      run:
+        working-directory: apps/memory-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/memory-mcp/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/memory-mcp/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+  x-mcp:
+    name: x-mcp
+    if: needs.changes.outputs.x-mcp == 'true'
+    runs-on: ubuntu-latest
+    needs: changes
+    defaults:
+      run:
+        working-directory: apps/x-mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/x-mcp/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/x-mcp/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright install chromium
+      - run: pnpm check
+
+  quick-capture:
+    name: quick-capture
+    if: needs.changes.outputs.quick-capture == 'true'
+    runs-on: ubuntu-latest
+    needs: changes
+    defaults:
+      run:
+        working-directory: apps/quick-capture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/quick-capture/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            apps/quick-capture/pnpm-lock.yaml
+            apps/quick-capture/server/pnpm-lock.yaml
+            apps/quick-capture/web/pnpm-lock.yaml
+      - name: Install bats
+        run: command -v bats || (sudo apt-get update && sudo apt-get install -y bats)
+      - name: Install gitleaks
+        run: bash scripts/ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks-bin" && echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+        env:
+          TZ: Australia/Brisbane
+
+  config-hooks:
+    if: needs.changes.outputs.config-hooks == 'true'
+    runs-on: ubuntu-latest
+    needs: changes
+    defaults:
+      run:
+        working-directory: config-hooks
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bats
+      - run: bats tests

@@ -1,0 +1,12 @@
+-- argus#1048: `topics` is the set of topic slugs a memory belongs to (ADR-009),
+-- the same list the vault page carries in its `topics:` frontmatter and the
+-- vault's topic hubs are generated from. Until now only the page held it, so
+-- the memory graph the ops hub draws (GET /api/graph) could not colour a node
+-- by hub or draw a shared-topic edge from the store alone.
+--
+-- TEXT holding a JSON array, mirroring `tags` and `applies_to`. Nullable and
+-- not backfilled here: NULL means "no topics were ever stated to the store",
+-- which is the honest reading of every row written before this column existed.
+-- scripts/backfill-topics.ts fills it from the vault's pages (dry-run by
+-- default). A write that omits topics keeps the stored ones.
+ALTER TABLE memories ADD COLUMN topics TEXT;

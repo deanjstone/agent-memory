@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily X pull timer
+
+[Timer]
+# 02:10 local (AEDT/AEST), inside the 00:30-05:30 overnight window.
+# The service's one hour timeout ends at 03:10, before vault-maintain at 03:15.
+OnCalendar=*-*-* 02:10:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

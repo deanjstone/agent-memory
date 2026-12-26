@@ -1,0 +1,55 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>Post / X</title></head>
+  <body>
+    <main>
+      <section role="region" aria-labelledby="conversation">
+        <h2 id="conversation">Conversation</h2>
+
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Original Author</span><span>@author</span></div>
+          <div data-testid="tweetText">The post whose replies we want.</div>
+          <a href="/author/status/100"><time datetime="2026-12-01T01:00:00.000Z">1h</time></a>
+          <div data-testid="like">10</div>
+          <div data-testid="reply">2</div>
+        </article>
+
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Replier One</span><span>@replier1</span></div>
+          <div data-testid="tweetText">A real reply.</div>
+          <a href="/replier1/status/201"><time datetime="2026-12-01T02:00:00.000Z">50m</time></a>
+          <div data-testid="like">3</div>
+          <div data-testid="reply">0</div>
+        </article>
+
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Replier Two</span><span>@replier2</span></div>
+          <div data-testid="tweetText">Another real reply.</div>
+          <a href="/replier2/status/202"><time datetime="2026-12-01T03:00:00.000Z">40m</time></a>
+          <div data-testid="like">1</div>
+          <div data-testid="reply">0</div>
+        </article>
+      </section>
+
+      <section role="region" aria-labelledby="recommended">
+        <h2 id="recommended">Discover more</h2>
+
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Stranger Account</span><span>@stranger</span></div>
+          <div data-testid="tweetText">A recommended post, not a reply.</div>
+          <a href="/stranger/status/301"><time datetime="2026-12-02T01:00:00.000Z">2d</time></a>
+          <div data-testid="like">500</div>
+          <div data-testid="reply">40</div>
+        </article>
+
+        <article data-testid="tweet">
+          <div data-testid="User-Name"><span>Other Stranger</span><span>@stranger2</span></div>
+          <div data-testid="tweetText">Another recommended post, not a reply.</div>
+          <a href="/stranger2/status/302"><time datetime="2026-12-02T02:00:00.000Z">3d</time></a>
+          <div data-testid="like">900</div>
+          <div data-testid="reply">12</div>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,21 @@
+[Unit]
+Description=Daily X pull: capped bookmarks ingest, then distil into reference memories
+# Ahead of the nightly cairn vault-maintain (03:15), which files the inbox notes this writes.
+# Before= only orders two jobs that are queued together; the timer's start time is what keeps
+# this run finished by then.
+Before=vault-maintain.service
+
+[Service]
+Type=oneshot
+# A user unit sources no login profile. node, npx (defuddle) and claude (distil) are found through the
+# stable fnm default alias, never a pinned node-versions/vX.Y.Z path; gh and git are in /usr/bin.
+Environment=PATH=%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# The CLI reads AUTH_DIR from the .env in its working directory (written by deploy.sh).
+WorkingDirectory=%h/.argus/x-mcp
+# No Restart=: an expired session exits 2 and must not be retried; the next run is tomorrow's timer.
+# One bookmarks pass a day, capped (20 bookmarks, 25 distilled posts).
+ExecStart=%h/.local/share/fnm/aliases/default/bin/node %h/.argus/x-mcp/dist/cli.js daily-pull --vault %h/cairn --ingest-max 20 --distil-max 25
+# Starts 02:10 and must be done before vault-maintain at 03:15.
+TimeoutStartSec=1h
+StandardOutput=journal
+StandardError=journal

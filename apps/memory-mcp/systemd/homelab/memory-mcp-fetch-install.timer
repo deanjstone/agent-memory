@@ -1,0 +1,13 @@
+[Unit]
+Description=memory-mcp — fetch-install timer
+
+[Timer]
+# 03:45, ahead of session-tasks.timer at 04:00 — that job's memory_remember
+# calls go through this runtime, so it must already be current when they run.
+# Inside the 00:30-05:30 homelab overnight window (argus-config#809, #862).
+OnCalendar=*-*-* 03:45:00
+Persistent=true
+AccuracySec=10min
+
+[Install]
+WantedBy=timers.target

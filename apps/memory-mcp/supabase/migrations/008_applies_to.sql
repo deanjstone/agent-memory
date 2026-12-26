@@ -1,0 +1,14 @@
+-- argus#268 — see migrations/0003_applies_to.sql for the reasoning. Kept in
+-- step with the D1 schema so the stdio (Supabase) and Worker (D1) backends
+-- present the same row shape to every reader.
+--
+-- text[] here, JSON-in-TEXT there: Postgres has a real array type and `tags`
+-- already uses it, so matching the neighbouring column in each store beats
+-- matching the other store's encoding. services/d1.ts is the only place that
+-- has to know the difference.
+--
+-- Nullable with no default, unlike `tags`, which is `not null default '{}'`.
+-- That is the point: NULL distinguishes "no scope stated" from an explicit
+-- empty list, and defaulting to '{}' would erase the distinction on every
+-- existing row. Not backfilled.
+alter table memories add column if not exists applies_to text[];

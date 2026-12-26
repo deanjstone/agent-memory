@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Memory MCP architecture</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: var(--background, #f5f7f8);
+      --ink: var(--foreground, #241523);
+      --soft: var(--muted-foreground, #6f6873);
+      --teal: var(--primary, #0a6f75);
+      --rule: var(--border, #cdd4dc);
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --paper: var(--background, #14181c);
+        --ink: var(--foreground, #e8eaed);
+        --soft: var(--muted-foreground, #9aa3ad);
+        --teal: var(--primary, #4fc3c8);
+        --rule: var(--border, #2c343c);
+      }
+    }
+    :root[data-theme="dark"] {
+      --paper: var(--background, #14181c);
+      --ink: var(--foreground, #e8eaed);
+      --soft: var(--muted-foreground, #9aa3ad);
+      --teal: var(--primary, #4fc3c8);
+      --rule: var(--border, #2c343c);
+    }
+    body { font-family: var(--sans); background: var(--paper); color: var(--ink); padding: 16px; }
+    .frame { max-width: 696px; }
+    .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); margin-bottom: 4px; }
+    h1 { font-size: 20px; font-weight: 600; line-height: 1.2; margin-bottom: 8px; }
+    .lede { font-size: 13px; line-height: 1.45; color: var(--soft); margin-bottom: 12px; }
+    .scroll { overflow-x: auto; }
+    svg { width: 100%; min-width: 696px; display: block; }
+    .src { font-size: 11px; line-height: 1.5; color: var(--soft); margin-top: 12px; }
+    .src a { color: var(--teal); }
+    .src code { font-family: var(--mono); font-size: 10px; }
+    .divider { stroke: var(--rule); stroke-width: 1; }
+    .lane { fill: var(--soft); font-family: var(--mono); font-size: 9px; letter-spacing: .12em; }
+    .flow { fill: none; stroke: var(--soft); stroke-width: 1.2; }
+    .dashed { stroke-dasharray: 5,4; }
+    .gate { fill: none; stroke: var(--teal); stroke-width: 1.6; }
+    .mask { fill: var(--paper); }
+    .tag { fill: var(--soft); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; }
+    .tag.teal { fill: var(--teal); }
+    .node { fill: var(--paper); stroke: var(--ink); stroke-width: 1; }
+    .node.focal { fill: color-mix(in srgb, var(--teal) 14%, var(--paper)); stroke: var(--teal); stroke-width: 1.6; }
+    .node.ext { stroke-dasharray: 4,3; }
+    .step:target .node { stroke: var(--teal); stroke-width: 2.6; fill: color-mix(in srgb, var(--teal) 22%, var(--paper)); }
+    .name { fill: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 600; text-anchor: middle; }
+    .sub { fill: var(--soft); font-family: var(--mono); font-size: 9px; text-anchor: middle; }
+    .note { fill: var(--soft); font-family: var(--sans); font-size: 11px; font-style: italic; }
+    .key { fill: var(--soft); font-family: var(--sans); font-size: 10px; }
+    .head-soft { fill: var(--soft); }
+    .head-teal { fill: var(--teal); }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture</p>
+    <h1>Memory MCP architecture</h1>
+    <p class="lede">Two runtimes serve the same six tools: a Cloudflare Worker over D1 and Vectorize, and a stdio server on each machine that talks to the Worker or to Supabase. A reconciler mirrors the store into the vault.</p>
+    <div class="scroll">
+    <svg viewBox="0 0 696 526" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+      <title id="architecture-title">Memory MCP architecture</title>
+      <desc id="architecture-desc">Claude Code uses a local stdio server, while claude.ai and read-only apps call the Cloudflare Worker. The stdio server reads Supabase by default or the Worker when a Worker token is configured. The Worker keeps memories in D1, embeddings in Vectorize through Workers AI, and a timer-driven reconciler writes mirror files into the vault.</desc>
+      <defs>
+        <marker id="architecture-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="head-soft" points="0 0, 8 3, 0 6"/></marker>
+        <marker id="architecture-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="head-teal" points="0 0, 8 3, 0 6"/></marker>
+      </defs>
+      <line class="divider" x1="8" y1="16" x2="688" y2="16"/>
+      <line class="divider" x1="8" y1="96" x2="688" y2="96"/>
+      <line class="divider" x1="8" y1="176" x2="688" y2="176"/>
+      <line class="divider" x1="8" y1="256" x2="688" y2="256"/>
+      <line class="divider" x1="8" y1="336" x2="688" y2="336"/>
+      <line class="divider" x1="72" y1="16" x2="72" y2="336"/>
+      <text class="lane" x="12" y="60">CLIENTS</text>
+      <text class="lane" x="12" y="140">RUNTIME</text>
+      <text class="lane" x="12" y="220">STORE</text>
+      <text class="lane" x="12" y="300">SYNC</text>
+      <path class="flow" d="M 140,80 L 140,112" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 284,80 L 284,112" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 428,80 L 428,112" marker-end="url(#architecture-arrow)"/>
+      <path class="flow dashed" d="M 200,136 L 224,136" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 140,160 L 140,192" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 284,160 L 284,192" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 428,160 L 428,192" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 572,160 L 572,192" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 140,240 L 140,272" marker-end="url(#architecture-arrow)"/>
+      <path class="flow" d="M 200,296 L 224,296" marker-end="url(#architecture-arrow)"/>
+      <g id="step-architecture-claude-code" class="step">
+      <rect class="node ext" x="80" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="53">Claude Code</text>
+      <text class="sub" x="140" y="68">every machine</text>
+      </g>
+      <g id="step-architecture-claude-ai" class="step">
+      <rect class="node ext" x="224" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="53">claude.ai chat</text>
+      <text class="sub" x="284" y="68">OAuth connector</text>
+      </g>
+      <g id="step-architecture-readers" class="step">
+      <rect class="node ext" x="368" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="53">Read-only apps</text>
+      <text class="sub" x="428" y="68">knowledge app, hub</text>
+      </g>
+      <g id="step-architecture-stdio" class="step">
+      <rect class="node" x="80" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="133">stdio server</text>
+      <text class="sub" x="140" y="148">from a release</text>
+      </g>
+      <g id="step-architecture-worker" class="step">
+      <rect class="node focal" x="224" y="112" width="408" height="48" rx="6"/>
+      <text class="name" x="428" y="133">Cloudflare Worker</text>
+      <text class="sub" x="428" y="148">/mcp, /api and OAuth 2.1; a bearer token or an OAuth grant, and it fails closed without a token</text>
+      </g>
+      <g id="step-architecture-supabase" class="step">
+      <rect class="node" x="80" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="213">Supabase</text>
+      <text class="sub" x="140" y="228">stdio default</text>
+      </g>
+      <g id="step-architecture-d1" class="step">
+      <rect class="node" x="224" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="213">D1 + FTS5</text>
+      <text class="sub" x="284" y="228">memories, grants</text>
+      </g>
+      <g id="step-architecture-vectorize" class="step">
+      <rect class="node" x="368" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="213">Vectorize</text>
+      <text class="sub" x="428" y="228">semantic search</text>
+      </g>
+      <g id="step-architecture-ai" class="step">
+      <rect class="node" x="512" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="572" y="213">Workers AI</text>
+      <text class="sub" x="572" y="228">embeddings</text>
+      </g>
+      <g id="step-architecture-reconcile" class="step">
+      <rect class="node" x="80" y="272" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="293">Reconciler</text>
+      <text class="sub" x="140" y="308">20 min timer, WSL2</text>
+      </g>
+      <g id="step-architecture-vault" class="step">
+      <rect class="node ext" x="224" y="272" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="293">cairn vault</text>
+      <text class="sub" x="284" y="308">mirror files, git</text>
+      </g>
+      <text class="note" x="8" y="356">Claude Code normally runs the stdio server. fetch-install appends the Worker&#x27;s URL and token to its settings</text>
+      <text class="note" x="8" y="370">when the Worker-token secret exists (the dashed arrow); without it the stdio server reads and writes</text>
+      <text class="note" x="8" y="384">Supabase. [speculation] Which backend is live today is not recorded in this repo.</text>
+      <text class="note" x="8" y="402">The Worker also takes a static bearer for remote Claude Code, and a read-only token for browser clients</text>
+      <text class="note" x="8" y="416">(list, search, get, graph). The reconciler reads through the Worker when it has the URL and token, else</text>
+      <text class="note" x="8" y="430">Supabase.</text>
+      <text class="note" x="8" y="448">A write that carries a type also writes its mirror file inline, but only on stdio: the Worker has no</text>
+      <text class="note" x="8" y="462">filesystem.</text>
+      <rect class="node" x="8" y="492" width="14" height="10" rx="2"/>
+      <text class="key" x="28" y="501">Step</text>
+      <rect class="node focal" x="64" y="492" width="14" height="10" rx="2"/>
+      <text class="key" x="84" y="501">Remote runtime</text>
+      <rect class="node ext" x="176.8" y="492" width="14" height="10" rx="2"/>
+      <text class="key" x="196.8" y="501">Outside</text>
+      <line class="flow" x1="254.6" y1="497" x2="278.6" y2="497" marker-end="url(#architecture-arrow)"/>
+      <text class="key" x="284.6" y="501">Flow</text>
+      <line class="flow dashed" x1="326.2" y1="497" x2="350.2" y2="497" marker-end="url(#architecture-arrow)"/>
+      <text class="key" x="356.2" y="501">Conditional</text>
+    </svg>
+    </div>
+    <p class="src">Sources: <code>README.md</code> (tools, deploy, wiring, worker cutover, reconciler), <code>wrangler.jsonc</code> (bindings), <code>src/worker.ts</code>, <code>src/services/backendSelection.ts</code>.</p>
+  </div>
+</body>
+</html>

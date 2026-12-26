@@ -1,0 +1,12 @@
+-- ADR-006: reconciler deletion is guarded on a hash of the mirror file's body,
+-- so an edit made outside the sanctioned write path refuses rather than being
+-- clobbered. The hash is over the body BELOW the frontmatter, never the whole
+-- file: context#149 found an unlocated writer retro-stamping frontmatter across
+-- the vault, and a whole-file hash would turn those files into permanent
+-- unexplained refusals.
+--
+-- Nullable, and deliberately not backfilled. A row with no recorded hash is
+-- treated as a refusal rather than a match, so a memory written before this
+-- column existed cannot be deleted through the reconciler until it is next
+-- written through a sanctioned path. That is the conservative direction.
+ALTER TABLE memories ADD COLUMN content_hash TEXT;

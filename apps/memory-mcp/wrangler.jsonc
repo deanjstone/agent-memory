@@ -1,0 +1,40 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "argus-memory-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2025-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Route and zone are private values: placeholders filled by scripts/render-wrangler.ts
+  // from the config repo's link registry (scripts/links.sh), or from the environment.
+  "routes": [{ "pattern": "@@MEMORY_MCP_WORKER_ROUTE@@", "zone_name": "@@MEMORY_MCP_ZONE_NAME@@" }],
+  "placement": { "mode": "smart" },
+  "observability": { "enabled": true },
+
+  // D1: memories table + FTS5 index. Real database, created in a later
+  // live-provisioning phase via `wrangler d1 create argus-memory-mcp`.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "argus-memory-mcp",
+      // A placeholder: scripts/render-wrangler.ts fills it at deploy time into the gitignored
+      // wrangler.deploy.jsonc that `pnpm run deploy` and `pnpm run db:migrate` pass with --config.
+      // The value is the Secrets Manager key MEMORY_MCP_D1_DATABASE_ID (the `actions` project).
+      "database_id": "@@MEMORY_MCP_D1_DATABASE_ID@@",
+      "migrations_dir": "./migrations"
+    }
+  ],
+
+  // Vectorize: semantic search over memory embeddings. Real index, created in
+  // a later live-provisioning phase via `wrangler vectorize create
+  // argus-memory-mcp --dimensions=768 --metric=cosine`, followed by
+  // `wrangler vectorize create-metadata-index argus-memory-mcp
+  // --property-name=deleted --type=boolean`.
+  "vectorize": [{ "binding": "VECTORIZE", "index_name": "argus-memory-mcp" }],
+
+  // Workers AI: generates embeddings for every memory (upsert + query), inside
+  // the Worker — replaces stdio-only Ollama for all remote/CF-routed clients.
+  "ai": { "binding": "AI" }
+
+  // Secrets — set via `wrangler secret put` in a later live-provisioning phase:
+  //   wrangler secret put MCP_AUTH_TOKEN
+}

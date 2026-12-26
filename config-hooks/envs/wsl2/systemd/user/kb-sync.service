@@ -1,0 +1,13 @@
+[Unit]
+Description=Vault sync — fetch/merge/push vault-a and vault-b
+After=network-online.target
+
+[Service]
+Type=oneshot
+# systemd user units do not source ~/.bashrc — git and ssh are referenced from
+# system paths only. Verified with `env -i`: ~/.ssh/id_ed25519 has no passphrase,
+# so git-over-SSH authenticates without an agent in this context.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/bash %h/.argus/hooks/kb-sync.sh
+StandardOutput=journal
+StandardError=journal

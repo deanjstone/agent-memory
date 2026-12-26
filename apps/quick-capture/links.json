@@ -1,0 +1,20 @@
+{
+  "$comment": "Placeholder links registry for the public cut. The owner's registry is not published; a deployment writes its own. Bump `revision` on every change.",
+  "revision": 6,
+  "domain": "example.com",
+  "cookieDomain": ".example.com",
+  "tailnetHost": "host.example.invalid",
+  "entries": [
+    {
+      "id": "memory",
+      "name": "Memory MCP",
+      "description": "Your memory-mcp endpoint",
+      "bucket": "mcp",
+      "status": "live",
+      "host": "memory.example.com",
+      "path": "/mcp",
+      "switcher": false,
+      "routes": []
+    }
+  ]
+}

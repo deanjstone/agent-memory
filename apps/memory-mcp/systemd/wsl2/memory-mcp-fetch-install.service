@@ -1,0 +1,18 @@
+[Unit]
+Description=memory-mcp — fetch-install (pull latest release, refresh runtime)
+# A --user unit cannot order after network-online.target (it belongs to the
+# system manager), so a boot-time catch-up run can start before the network is
+# up and fail on api.github.com. Retry instead: 10 starts, 3 minutes apart,
+# then give up until the next timer run (argus#965).
+StartLimitIntervalSec=1h
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+Restart=on-failure
+RestartSec=3min
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=%h/.bws_token
+ExecStart=/bin/bash %h/repos/memory-mcp/deploy.sh fetch-install
+StandardOutput=journal
+StandardError=journal

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A memory from call to vault file</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --paper: var(--background, #f5f7f8);
+      --ink: var(--foreground, #241523);
+      --soft: var(--muted-foreground, #6f6873);
+      --teal: var(--primary, #0a6f75);
+      --rule: var(--border, #cdd4dc);
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --paper: var(--background, #14181c);
+        --ink: var(--foreground, #e8eaed);
+        --soft: var(--muted-foreground, #9aa3ad);
+        --teal: var(--primary, #4fc3c8);
+        --rule: var(--border, #2c343c);
+      }
+    }
+    :root[data-theme="dark"] {
+      --paper: var(--background, #14181c);
+      --ink: var(--foreground, #e8eaed);
+      --soft: var(--muted-foreground, #9aa3ad);
+      --teal: var(--primary, #4fc3c8);
+      --rule: var(--border, #2c343c);
+    }
+    body { font-family: var(--sans); background: var(--paper); color: var(--ink); padding: 16px; }
+    .frame { max-width: 696px; }
+    .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--soft); margin-bottom: 4px; }
+    h1 { font-size: 20px; font-weight: 600; line-height: 1.2; margin-bottom: 8px; }
+    .lede { font-size: 13px; line-height: 1.45; color: var(--soft); margin-bottom: 12px; }
+    .scroll { overflow-x: auto; }
+    svg { width: 100%; min-width: 696px; display: block; }
+    .src { font-size: 11px; line-height: 1.5; color: var(--soft); margin-top: 12px; }
+    .src a { color: var(--teal); }
+    .src code { font-family: var(--mono); font-size: 10px; }
+    .divider { stroke: var(--rule); stroke-width: 1; }
+    .lane { fill: var(--soft); font-family: var(--mono); font-size: 9px; letter-spacing: .12em; }
+    .flow { fill: none; stroke: var(--soft); stroke-width: 1.2; }
+    .dashed { stroke-dasharray: 5,4; }
+    .gate { fill: none; stroke: var(--teal); stroke-width: 1.6; }
+    .mask { fill: var(--paper); }
+    .tag { fill: var(--soft); font-family: var(--mono); font-size: 9px; letter-spacing: .08em; }
+    .tag.teal { fill: var(--teal); }
+    .node { fill: var(--paper); stroke: var(--ink); stroke-width: 1; }
+    .node.focal { fill: color-mix(in srgb, var(--teal) 14%, var(--paper)); stroke: var(--teal); stroke-width: 1.6; }
+    .node.ext { stroke-dasharray: 4,3; }
+    .step:target .node { stroke: var(--teal); stroke-width: 2.6; fill: color-mix(in srgb, var(--teal) 22%, var(--paper)); }
+    .name { fill: var(--ink); font-family: var(--sans); font-size: 12px; font-weight: 600; text-anchor: middle; }
+    .sub { fill: var(--soft); font-family: var(--mono); font-size: 9px; text-anchor: middle; }
+    .note { fill: var(--soft); font-family: var(--sans); font-size: 11px; font-style: italic; }
+    .key { fill: var(--soft); font-family: var(--sans); font-size: 10px; }
+    .head-soft { fill: var(--soft); }
+    .head-teal { fill: var(--teal); }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Main flow</p>
+    <h1>A memory from call to vault file</h1>
+    <p class="lede">memory_remember upserts a row and embeds it. Later, the reconciler turns new rows into mirror files, makes one commit and reveals it in the live vault.</p>
+    <div class="scroll">
+    <svg viewBox="0 0 696 446" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="remember-title remember-desc">
+      <title id="remember-title">A memory from call to vault file</title>
+      <desc id="remember-desc">A memory_remember call passes the MCP endpoint&#x27;s auth, is upserted into D1 and embedded into Vectorize. On a timer the reconciler reads rows newer than its marker, writes mirror files, commits once under the kb git lock and fast-forwards the live vault, refusing edited files and recording a heartbeat.</desc>
+      <defs>
+        <marker id="remember-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="head-soft" points="0 0, 8 3, 0 6"/></marker>
+        <marker id="remember-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon class="head-teal" points="0 0, 8 3, 0 6"/></marker>
+      </defs>
+      <line class="divider" x1="8" y1="16" x2="688" y2="16"/>
+      <line class="divider" x1="8" y1="96" x2="688" y2="96"/>
+      <line class="divider" x1="8" y1="176" x2="688" y2="176"/>
+      <line class="divider" x1="8" y1="256" x2="688" y2="256"/>
+      <line class="divider" x1="72" y1="16" x2="72" y2="256"/>
+      <text class="lane" x="12" y="60">WRITE</text>
+      <text class="lane" x="12" y="140">RECONCILE</text>
+      <text class="lane" x="12" y="220">CHECK</text>
+      <path class="flow" d="M 200,56 L 224,56" marker-end="url(#remember-arrow)"/>
+      <path class="flow" d="M 344,56 L 368,56" marker-end="url(#remember-arrow)"/>
+      <path class="flow" d="M 488,56 L 512,56" marker-end="url(#remember-arrow)"/>
+      <path class="flow dashed" d="M 572,80 L 572,112" marker-end="url(#remember-arrow)"/>
+      <path class="flow" d="M 512,136 L 488,136" marker-end="url(#remember-arrow)"/>
+      <path class="flow" d="M 368,136 L 344,136" marker-end="url(#remember-arrow)"/>
+      <path class="flow" d="M 224,136 L 200,136" marker-end="url(#remember-arrow)"/>
+      <path class="flow dashed" d="M 428,160 L 428,192" marker-end="url(#remember-arrow)"/>
+      <path class="flow" d="M 140,160 L 140,192" marker-end="url(#remember-arrow)"/>
+      <g id="step-remember-call" class="step">
+      <rect class="node ext" x="80" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="53">memory_remember</text>
+      <text class="sub" x="140" y="68">agent tool call</text>
+      </g>
+      <g id="step-remember-mcp" class="step">
+      <rect class="node" x="224" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="53">MCP endpoint</text>
+      <text class="sub" x="284" y="68">bearer or OAuth</text>
+      </g>
+      <g id="step-remember-upsert" class="step">
+      <rect class="node" x="368" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="53">Upsert row</text>
+      <text class="sub" x="428" y="68">D1 by key, hash</text>
+      </g>
+      <g id="step-remember-embed" class="step">
+      <rect class="node" x="512" y="32" width="120" height="48" rx="6"/>
+      <text class="name" x="572" y="53">Embed</text>
+      <text class="sub" x="572" y="68">Workers AI, Vectorize</text>
+      </g>
+      <g id="step-remember-read" class="step">
+      <rect class="node" x="512" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="572" y="133">Read new rows</text>
+      <text class="sub" x="572" y="148">since durable marker</text>
+      </g>
+      <g id="step-remember-write" class="step">
+      <rect class="node" x="368" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="133">Write mirror</text>
+      <text class="sub" x="428" y="148">frontmatter, topics</text>
+      </g>
+      <g id="step-remember-commit" class="step">
+      <rect class="node" x="224" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="284" y="133">One commit</text>
+      <text class="sub" x="284" y="148">vault lock, push</text>
+      </g>
+      <g id="step-remember-reveal" class="step">
+      <rect class="node" x="80" y="112" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="133">Reveal</text>
+      <text class="sub" x="140" y="148">fast-forward live</text>
+      </g>
+      <g id="step-remember-refuse" class="step">
+      <rect class="node ext" x="368" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="428" y="213">Refuse</text>
+      <text class="sub" x="428" y="228">edited, no tombstone</text>
+      </g>
+      <g id="step-remember-heartbeat" class="step">
+      <rect class="node focal" x="80" y="192" width="120" height="48" rx="6"/>
+      <text class="name" x="140" y="213">Heartbeat</text>
+      <text class="sub" x="140" y="228">last run, errors</text>
+      </g>
+      <text class="note" x="8" y="276">The reconciler runs at session start and from a timer every 20 minutes on WSL2, so a write made through the</text>
+      <text class="note" x="8" y="290">Worker reaches disk even when no session is open. A run always exits 0; a durable marker resumes where it</text>
+      <text class="note" x="8" y="304">stopped.</text>
+      <text class="note" x="8" y="322">Deletes need an explicit tombstone (memory_forget soft-deletes): the file goes only if its body still hashes</text>
+      <text class="note" x="8" y="336">to the row&#x27;s content hash. A file with an uncommitted local edit is never overwritten. Both refusals are</text>
+      <text class="note" x="8" y="350">recorded, and the file and tombstone stay.</text>
+      <text class="note" x="8" y="368">Every kb git step holds the machine-wide kb git lock, so vault sync and the runners cannot run git</text>
+      <text class="note" x="8" y="382">mid-write. The heartbeat file is per machine and untracked.</text>
+      <rect class="node" x="8" y="412" width="14" height="10" rx="2"/>
+      <text class="key" x="28" y="421">Step</text>
+      <rect class="node focal" x="64" y="412" width="14" height="10" rx="2"/>
+      <text class="key" x="84" y="421">Where to look</text>
+      <rect class="node ext" x="171.6" y="412" width="14" height="10" rx="2"/>
+      <text class="key" x="191.6" y="421">Outside / declined</text>
+      <line class="flow" x1="308.8" y1="417" x2="332.8" y2="417" marker-end="url(#remember-arrow)"/>
+      <text class="key" x="338.8" y="421">Flow</text>
+      <line class="flow dashed" x1="380.4" y1="417" x2="404.4" y2="417" marker-end="url(#remember-arrow)"/>
+      <text class="key" x="410.4" y="421">Conditional</text>
+    </svg>
+    </div>
+    <p class="src">Sources: <code>README.md</code> (cairn disk mirror, store to files reconciler, systemd units), <code>src/worker.ts</code>, <code>src/services/contextReconciler.ts</code>, <code>src/services/vaultLock.ts</code>.</p>
+  </div>
+</body>
+</html>

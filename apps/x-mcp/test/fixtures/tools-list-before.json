@@ -1,0 +1,162 @@
+[
+  {
+    "name": "scrape_bookmarks",
+    "description": "Read the signed-in account's own bookmarks, newest-bookmarked first. Returns full post text (not truncated) plus author, timestamp, media and metrics.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "maxPosts": {
+          "type": "number",
+          "description": "Maximum number of bookmarks to return (default 50)",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "scrollTimeout": {
+          "type": "number",
+          "description": "Stop scrolling for more after this many ms (default 120000)",
+          "minimum": 1000,
+          "maximum": 600000
+        }
+      }
+    }
+  },
+  {
+    "name": "scrape_posts",
+    "description": "Scrape posts from the page the browser is currently on",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "maxPosts": {
+          "type": "number",
+          "description": "Maximum number of posts to scrape (default 10)",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    }
+  },
+  {
+    "name": "scrape_profile",
+    "description": "Get a user's profile data and recent posts",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Username to scrape (without @)"
+        },
+        "maxPosts": {
+          "type": "number",
+          "description": "Maximum number of posts to include (default 5)",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "username"
+      ]
+    }
+  },
+  {
+    "name": "scrape_comments",
+    "description": "Extract comments and replies from a specific post",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "postUrl": {
+          "type": "string",
+          "description": "URL of the post"
+        },
+        "maxComments": {
+          "type": "number",
+          "description": "Maximum number of comments to scrape (default 20)",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "postUrl"
+      ]
+    }
+  },
+  {
+    "name": "scrape_timeline",
+    "description": "Scrape posts from the For You or Following timeline",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "for-you",
+            "following"
+          ],
+          "description": "Timeline to scrape (default for-you)"
+        },
+        "maxPosts": {
+          "type": "number",
+          "description": "Maximum number of posts to scrape (default 10)",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    }
+  },
+  {
+    "name": "scrape_trending",
+    "description": "Get current trending topics and hashtags",
+    "inputSchema": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "search_twitter",
+    "description": "Search X for posts matching a query",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query"
+        },
+        "maxPosts": {
+          "type": "number",
+          "description": "Maximum number of posts to return (default 10)",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  {
+    "name": "search_viral",
+    "description": "Search X for high-engagement posts matching a query",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query"
+        },
+        "minLikes": {
+          "type": "number",
+          "description": "Minimum likes to count as viral (default 1000)",
+          "minimum": 100
+        },
+        "maxPosts": {
+          "type": "number",
+          "description": "Maximum number of posts to return (default 10)",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  }
+]

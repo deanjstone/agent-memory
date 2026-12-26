@@ -1,0 +1,18 @@
+-- argus#268: `applies_to` is the set of scopes a memory is relevant to — a repo
+-- name ("argus", "notes") or a broad domain ("all-repos", "wsl2", "homelab",
+-- "windows"). It already existed as inline prose in 3 of 120 mirror files,
+-- which is the problem: prose cannot be queried, so the SessionStart signal
+-- that wants to surface "memories that apply to the repo you just opened" has
+-- nothing to match on. Promoting it to a column makes it a fact about the row
+-- rather than a sentence inside one.
+--
+-- TEXT holding a JSON array, mirroring `tags` above it rather than Postgres's
+-- text[] — SQLite has no array type, and reusing the shape the row already
+-- carries means one encoding convention in this table instead of two.
+--
+-- Nullable, and deliberately not backfilled. NULL means "no scope was ever
+-- stated", which is the honest reading of every row written before this column
+-- existed; it is NOT the same as an empty list, and a reader must not treat it
+-- as "applies nowhere". The write path rejects an empty list outright so that
+-- distinction cannot be blurred by a caller.
+ALTER TABLE memories ADD COLUMN applies_to TEXT;
