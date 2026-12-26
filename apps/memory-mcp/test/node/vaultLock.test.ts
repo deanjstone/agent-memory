@@ -166,6 +166,14 @@ describe("withVaultLock", () => {
     await owner;
   });
 
+  it("names the process holding the lock when a wait times out, even one that never wrote a record", async () => {
+    // A flock(1) holder, like kb-sync.sh: it writes no holder record, so only the kernel knows who has it.
+    await holdLock(30);
+    await expect(withVaultLock(async () => undefined, { waitSeconds: 1 })).rejects.toThrow(
+      /held by pid \d+ \(\S+, running \d+s\)/
+    );
+  });
+
   it("removes its holder record when the critical section ends", async () => {
     await withVaultLock(async () => undefined, { waitSeconds: 1, holder: "mirror write" });
     expect(existsSync(`${lockFile}.holder`)).toBe(false);
