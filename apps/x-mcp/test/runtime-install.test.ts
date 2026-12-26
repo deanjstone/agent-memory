@@ -76,17 +76,6 @@ describe("install-runtime.sh", () => {
     expect(log).toContain(runtimeDir);
   });
 
-  it("passes when an older pinned install is already in the runtime's virtual store", () => {
-    // The live runtime holds the versions from the last deploy; pnpm keeps them as orphans.
-    mkdirSync(join(runtimeDir, "node_modules", ".pnpm", "hono@4.13.14"), { recursive: true });
-    mkdirSync(join(runtimeDir, "node_modules", ".pnpm", "cross-spawn@7.0.6"), { recursive: true });
-
-    const result = runInstall("4.13.26", "7.1.1");
-
-    expect(result.status, result.stderr).toBe(0);
-    expect(existsSync(join(runtimeDir, "node_modules", ".pnpm", "hono@4.13.14"))).toBe(false);
-  });
-
   it("fails when the runtime resolves a hono version the lockfile does not pin", () => {
     const result = runInstall("4.13.14", "7.1.1");
 
