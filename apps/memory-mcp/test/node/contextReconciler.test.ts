@@ -2556,5 +2556,69 @@ describe("contextReconciler", () => {
       expect(result.written).toBe(1);
       expect(await heartbeatRefusals()).toEqual([]);
     });
+
+    it("holds out a page linking a file that only exists in ARCHIVE/ or a different folder (memory-mcp#218)", async () => {
+      await mkdir(path.join(vaultDir, "ARCHIVE", "memory"), { recursive: true });
+      await writeFile(
+        path.join(vaultDir, "ARCHIVE", "memory", "fact_archived.md"),
+        "---\nname: fact_archived\ntype: fact\nsuperseded_by: fact_other\n---\nold\n"
+      );
+      await git(vaultDir, ["add", "-A"]);
+      await git(vaultDir, ["commit", "-q", "-m", "archive"]);
+      await git(vaultDir, ["push", "-q", "origin", "main"]);
+      const store = new FakeStore([
+        { key: "worker/good", content: "Plain body.", type: "pattern", updated_at: "2026-12-04T01:00:00.000Z" },
+        { key: "worker/links-archive", content: "See [Archived](fact_archived.md).", type: "pattern", updated_at: "2026-12-04T01:00:00.000Z" },
+        { key: "worker/wrong-folder", content: "See [Good](../SOURCES/pattern_good.md).", type: "pattern", updated_at: "2026-12-04T01:00:00.000Z" },
+      ]);
+
+      const result = await reconcileContextMirror({ service: store });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.written).toBe(1);
+      expect(await readIfPresent(memoryFile("pattern_good.md"))).not.toBeNull();
+      expect(await readIfPresent(memoryFile("pattern_links_archive.md"))).toBeNull();
+      expect(await readIfPresent(memoryFile("pattern_wrong_folder.md"))).toBeNull();
+      expect((await heartbeatRefusals()).map((r) => r.key).sort()).toEqual([
+        "worker/links-archive",
+        "worker/wrong-folder",
+      ]);
+    });
+
+    it("holds out a page linking another page deleted by a tombstone in the same batch (memory-mcp#218)", async () => {
+      const store = new FakeStore([
+        { key: "worker/doomed", content: "Soon gone.", type: "pattern", updated_at: "2026-12-04T01:00:00.000Z" },
+      ]);
+      await reconcileContextMirror({ service: store });
+      const doomed = store.rows[0];
+      store.rows.length = 0;
+      store.tombstones.push({
+        key: doomed.key,
+        type: doomed.type,
+        content: doomed.content,
+        content_hash: await hashMemoryBody(doomed.content),
+        // After the test commit's wall-clock timestamp so the touched-after-tombstone guard accepts it.
+        deleted_at: new Date(Date.now() + 60_000).toISOString(),
+      });
+      store.add({ key: "worker/good", content: "Plain body.", type: "pattern", updated_at: "2026-12-04T02:00:00.000Z" });
+      store.add({
+        key: "worker/links-doomed",
+        content: "See [Doomed](pattern_doomed.md).",
+        type: "pattern",
+        updated_at: "2026-12-04T02:00:00.000Z",
+      });
+
+      const result = await reconcileContextMirror({ service: store });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.deleted).toBe(1);
+      expect(result.written).toBe(1);
+      expect(await readIfPresent(memoryFile("pattern_doomed.md"))).toBeNull();
+      expect(await readIfPresent(memoryFile("pattern_good.md"))).not.toBeNull();
+      expect(await readIfPresent(memoryFile("pattern_links_doomed.md"))).toBeNull();
+      expect((await heartbeatRefusals()).map((r) => r.key)).toEqual(["worker/links-doomed"]);
+    });
   });
 });

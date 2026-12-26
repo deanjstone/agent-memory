@@ -118,6 +118,34 @@ function escapeLinkText(text: string): string {
   return text.replace(/[\[\]]/g, "\\$&").replace(/\r?\n/g, " ").trim();
 }
 
+const RELATED_LABEL_MAX_LENGTH = 80;
+
+// Related-link labels are derived from the target's first non-empty line, unwrapped
+// of inline markdown links BEFORE slicing to 80 chars so a long line never cuts mid-URL
+// into `[...](truncated`. Both cairn's reachability_lint.py and wikilinks.ts match links
+// with `\[[^\]]*\]\(` (which stops at `\]` too), and an odd backtick from an 80-char slice
+// swallows sibling links on the same `- Related:` line. Replace brackets and drop backticks
+// so every generated related link parses cleanly everywhere (memory-mcp#218).
+function sanitizeRelatedLabel(text: string): string {
+  return text
+    .replace(/`/g, "")
+    .replace(/\[/g, "(")
+    .replace(/\]/g, ")")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function relatedLabelOf(target: Memory): string {
+  const firstLine = target.content
+    .split("\n")
+    .map((line) => line.replace(/^#+\s*/, "").trim())
+    .find((line) => line.length > 0);
+  const unwrapped = firstLine ? firstLine.replace(/!?\[([^\]]*)\]\([^)\s]+\)/g, "$1").trim() : "";
+  const sliced = unwrapped ? unwrapped.slice(0, RELATED_LABEL_MAX_LENGTH).trimEnd() : "";
+  const cleaned = sanitizeRelatedLabel(sliced);
+  return cleaned || sanitizeRelatedLabel(target.key);
+}
+
 function stemOfPath(filePath: string): string {
   const base = filePath.split("/").pop() ?? filePath;
   return base.endsWith(".md") ? base.slice(0, -3) : base;
@@ -230,11 +258,12 @@ export function linkFileName(target: { key: string; type: string | null }): stri
 function toRelatedLink(target: Memory): RelatedMemoryLink {
   const title = titleOf(target);
   const fileName = linkFileName(target);
+  const label = relatedLabelOf(target);
   return {
     key: target.key,
     title,
     fileName,
-    markdown: `[${escapeLinkText(title)}](${fileName})`,
+    markdown: `[${label}](${fileName})`,
   };
 }
 

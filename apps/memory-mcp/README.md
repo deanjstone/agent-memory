@@ -588,10 +588,11 @@ after being moved, and it is deleted only if its body still hashes to the row's
 marker. A mirror file with an **uncommitted local edit is never overwritten** either: the
 write is declined and reported, because the store's copy is durable and the edit is not.
 
-A page whose **markdown link names nothing** in the vault's files or its frontmatter names, and
-no page the same run writes, is held out of the commit on its own, before staging. A live store
-row whose page was deleted from the vault does not count
-(memory-mcp#183). The other pages in the run are
+A page whose **markdown link does not resolve** to a tracked vault file (checked root-relative
+and relative to `MEMORY/`, excluding files deleted by tombstones in the same run) and matches no
+page the same run writes is held out of the commit on its own, before staging. A live store row
+whose page was deleted from the vault (or lives only in `ARCHIVE/`) does not count
+(memory-mcp#183, memory-mcp#218). The other pages in the run are
 still written and pushed. The held page is recorded in the heartbeat's `refusals` with its body
 line and the link (`reason: "dangling-link"`), and retried every run until the link resolves.
 A page carrying the old `[[wikilink]]` form is held the same way (`reason: "wikilink"`) until it

@@ -73,19 +73,27 @@ async function connect(opts: {
   mirrorError?: string;
   /** File names the vault holds; omit for a transport with no vault. */
   vaultFiles?: string[];
+  /** Relative paths resolvable from MEMORY/; when set, provides resolvesHref. */
+  vaultHrefs?: string[];
 }): Promise<Client> {
   const files = opts.vaultFiles;
+  const hrefs = opts.vaultHrefs;
   const server = createServer({
     memoryService: opts.service,
     source: "source:test",
     sessionId: opts.sessionId,
     resolveSourcePages: opts.resolveSourcePages,
-    resolveLinkTargets: files
-      ? async (): Promise<VaultLinkTargets> => ({
-          fileNamed: (target) => files.includes(target),
-          frontmatterNamed: async () => false,
-        })
-      : undefined,
+    resolveLinkTargets:
+      files || hrefs
+        ? async (): Promise<VaultLinkTargets> => {
+            const targets: VaultLinkTargets = {
+              fileNamed: (target) => (files ?? []).includes(target),
+              frontmatterNamed: async () => false,
+            };
+            if (hrefs) targets.resolvesHref = (href) => hrefs.includes(href);
+            return targets;
+          }
+        : undefined,
     mirror: {
       write: async (w) => {
         opts.mirrorWrites?.push({ key: w.key, content: w.content });
@@ -412,6 +420,30 @@ describe("memory_remember related links follow the vault (memory-mcp#183)", () =
     });
 
     expect(rows.get("x-thing")!.content).toContain("- Related: none");
+  });
+
+  it("drops a target whose file exists only outside MEMORY/ when resolvesHref is provided (memory-mcp#218)", async () => {
+    const live = row("fact_live", "fact", "Live page");
+    const archivedOnly = row("fact_archived", "fact", "Archived only");
+    const { service, rows } = fakeService([live, archivedOnly], [
+      { ...archivedOnly, similarity: 0.95 },
+      { ...live, similarity: 0.9 },
+    ]);
+    // fileNamed would say true (e.g. ARCHIVE/memory/fact_archived.md), but resolvesHref checks MEMORY/.
+    const client = await connect({
+      service,
+      vaultFiles: ["fact_live.md", "fact_archived.md"],
+      vaultHrefs: ["fact_live.md"],
+    });
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: { key: "fact_new", type: "fact", content: "New.", related: ["fact_archived"] },
+    });
+
+    expect(rows.get("fact_new")!.content).toContain("- Related: [Live page](fact_live.md)\n");
+    expect(rows.get("fact_new")!.content).not.toContain("fact_archived.md");
+    expect(result.structuredContent).toMatchObject({ unresolved_related: ["fact_archived"] });
   });
 });
 

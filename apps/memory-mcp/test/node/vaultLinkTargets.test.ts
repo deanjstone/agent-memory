@@ -77,4 +77,24 @@ describe("vaultLinkTargets", () => {
 
     expect(await targets.frontmatterNamed("fact_a.*")).toBe(false);
   });
+
+  it("resolvesHref matches doc-relative and root-relative paths and rejects other folders (memory-mcp#218)", async () => {
+    await commitFiles({
+      "MEMORY/fact_alpha.md": "---\nname: fact_alpha\n---\nbody\n",
+      "ARCHIVE/memory/fact_archived.md": "---\nname: fact_archived\n---\nold\n",
+      "TOPICS/example-theme-one.md": "---\ntype: topic\n---\n",
+      "SOURCES/A B.md": "source\n",
+    });
+    const targets = await vaultLinkTargets(vaultDir);
+
+    expect(targets.resolvesHref?.("fact_alpha.md", "MEMORY")).toBe(true);
+    expect(targets.resolvesHref?.("FACT_ALPHA.md#section", "MEMORY")).toBe(true);
+    expect(targets.resolvesHref?.("MEMORY/fact_alpha.md", "MEMORY")).toBe(true);
+    expect(targets.resolvesHref?.("../TOPICS/example-theme-one.md", "MEMORY")).toBe(true);
+    expect(targets.resolvesHref?.("../SOURCES/A%20B.md", "MEMORY")).toBe(true);
+    // File exists only in ARCHIVE/memory/, not MEMORY/: reachability_lint rejects this link.
+    expect(targets.resolvesHref?.("fact_archived.md", "MEMORY")).toBe(false);
+    // File exists in MEMORY/, not SOURCES/: reachability_lint rejects this link.
+    expect(targets.resolvesHref?.("../SOURCES/fact_alpha.md", "MEMORY")).toBe(false);
+  });
 });

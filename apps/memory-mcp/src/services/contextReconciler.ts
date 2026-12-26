@@ -35,6 +35,7 @@ import type { HeldCommit } from "./mirrorGate.js";
 import {
   clearHeldMirrorCommits,
   commitContextMirror,
+  contextMemoryDir,
   contextVaultPath,
   heldMirrorCommits,
   heldPageFallbacks,
@@ -51,8 +52,8 @@ import {
 import { hashMemoryBody } from "../utils/contentHash.js";
 import { memoryNameResolver } from "../utils/memoryGraph.js";
 import type { Memory, MemoryLifecycle, MemoryType, TombstonedMemory } from "../types.js";
-import { markdownFileRefs, wikilinkRefs, type LinkRef } from "../utils/wikilinks.js";
-import { vaultLinkTargets } from "./vaultLinkTargets.js";
+import { markdownFileRefs, markdownLinkHref, wikilinkRefs, type LinkRef } from "../utils/wikilinks.js";
+import { vaultHrefCandidates, vaultLinkTargets } from "./vaultLinkTargets.js";
 import { extractPendingLinks, replacePendingLinks } from "../utils/memoryLinks.js";
 import { createVaultSourceResolver } from "./vaultSourcePages.js";
 
@@ -370,37 +371,52 @@ interface HeldLinks {
 
 const linkStem = (name: string): string => (name.split("/").pop() ?? name).trim().toLowerCase().replace(/\.md$/, "");
 
-async function danglingPages(changed: readonly Memory[]): Promise<Map<string, HeldLinks>> {
+async function danglingPages(
+  changed: readonly Memory[],
+  deletedPaths: ReadonlySet<string> = new Set()
+): Promise<Map<string, HeldLinks>> {
   const linked = changed.filter((row) => row.content.includes("[[") || row.content.includes("]("));
   const refused = new Map<string, HeldLinks>();
   if (linked.length === 0) return refused;
-  const vault = await vaultLinkTargets(contextVaultPath());
-  const notInVault: { key: string; refs: LinkRef[] }[] = [];
+  const vaultRoot = contextVaultPath();
+  const memDir = path.relative(vaultRoot, contextMemoryDir()).split(path.sep).join("/");
+  const vault = await vaultLinkTargets(vaultRoot);
+  const notInVault: { key: string; entries: { ref: LinkRef; candidates: string[] }[] }[] = [];
   for (const row of linked) {
     const oldForm = wikilinkRefs(row.content);
     if (oldForm.length > 0) {
       refused.set(row.key, { reason: "wikilink", refs: oldForm });
       continue;
     }
-    const refs: LinkRef[] = [];
+    const entries: { ref: LinkRef; candidates: string[] }[] = [];
     for (const ref of markdownFileRefs(row.content)) {
+      const href = markdownLinkHref(ref.raw);
+      if (href && vault.resolvesHref) {
+        if (vault.resolvesHref(href, memDir, deletedPaths)) continue;
+        entries.push({ ref, candidates: vaultHrefCandidates(href, memDir) });
+        continue;
+      }
       if (vault.fileNamed(ref.target) || (await vault.frontmatterNamed(ref.target))) continue;
-      refs.push(ref);
+      entries.push({ ref, candidates: [linkStem(ref.target)] });
     }
-    if (refs.length > 0) notInVault.push({ key: row.key, refs });
+    if (entries.length > 0) notInVault.push({ key: row.key, entries });
   }
   // Holding a page can strand one that links to it, so repeat until nothing more is held.
   let heldMore = true;
   while (heldMore) {
     heldMore = false;
-    const written = new Set(
-      changed
-        .filter((row) => !refused.has(row.key))
-        .map((row) => linkStem(mirrorFileNameFor(row.type as MemoryType, row.key)))
-    );
-    for (const { key, refs } of notInVault) {
+    const written = new Set<string>();
+    for (const row of changed) {
+      if (refused.has(row.key)) continue;
+      const fileName = mirrorFileNameFor(row.type as MemoryType, row.key).toLowerCase();
+      written.add(memDir ? `${memDir.toLowerCase()}/${fileName}` : fileName);
+      written.add(linkStem(fileName));
+    }
+    for (const { key, entries } of notInVault) {
       if (refused.has(key)) continue;
-      const dangling = refs.filter((ref) => !written.has(linkStem(ref.target)));
+      const dangling = entries
+        .filter(({ candidates }) => !candidates.some((candidate) => written.has(candidate)))
+        .map(({ ref }) => ref);
       if (dangling.length === 0) continue;
       refused.set(key, { reason: "dangling-link", refs: dangling });
       heldMore = true;
@@ -612,9 +628,6 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
 
       const nowIso = now().toISOString();
       const newConflicts: ReconcileConflict[] = [];
-      // Skipped on a truncated listing: a link to a row past the cap would look dangling. The vault's
-      // gate still checks the commit, so the batch is then held as a whole, as before this check.
-      const dangling = possiblyTruncated ? new Map<string, HeldLinks>() : await danglingPages(changed.filter((r) => !staleSnapshots.has(r.key)));
       // Keys whose disagreement this run settled: a write that landed (or found
       // the file already in step), or a tombstone carried out.
       const settledKeys = new Set<string>(staleKeys);
@@ -686,6 +699,101 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
         // from there, since the store has no column for the description (#184).
         const heldFallbacks = await heldPageFallbacks();
 
+        // A memory_forget through the Worker soft-deletes the row and leaves the
+        // file. Each tombstone is resolved to its page by frontmatter `name` and
+        // deleted only if the body still hashes to what the store recorded.
+        // Staged before danglingPages so a page linking a file deleted in this
+        // same batch is held out on its own instead of holding the whole commit
+        // at the vault gate (memory-mcp#218).
+        let deleted = 0;
+        const stagedDeletes = [];
+        const deletedPaths = new Set<string>();
+        const vaultRoot = contextVaultPath();
+        for (const tomb of tombstones) {
+          let expectedHash = tomb.content_hash ?? null;
+          if (tomb.type === null) {
+            // ADR-006 amendment (argus#762). An untyped row has no recorded
+            // hash, so the gate hashes the content the store still holds —
+            // exactly what upsertMemory would have stamped. It checks the page
+            // against the store's body; it does not backfill a guess.
+            const claimant = liveClaims.get(tomb.key);
+            if (claimant !== undefined) {
+              // Settled, not refused (argus#879). The page is the live memory's
+              // and stays; there is nothing left for a person to decide, and a
+              // refusal held for it never cleared.
+              settledKeys.add(tomb.key);
+              claimedNotes.push(`${tomb.key} (live memory "${claimant}")`);
+              continue;
+            }
+            if (possiblyTruncated) {
+              newConflicts.push({
+                key: tomb.key,
+                reason: "name-claimed",
+                detail:
+                  `the store listing may be truncated at ${storeLimit} rows, so no live memory can be ` +
+                  `ruled out as claiming the name ${tomb.key}. Nothing was deleted.`,
+                seenAt: nowIso,
+              });
+              continue;
+            }
+            if (expectedHash === null && typeof tomb.content === "string") {
+              expectedHash = await hashMemoryBody(tomb.content);
+            }
+          }
+          const staged = await stageMirrorDelete({
+            type: tomb.type,
+            key: tomb.key,
+            expectedHash,
+            // A file still at the body last mirrored here is a stale mirror of
+            // an earlier store version, not a hand edit (argus#559).
+            lastMirroredBodyHash: state.mirroredBodyHashes[tomb.key] ?? null,
+            deletedAt: tomb.deleted_at,
+          });
+          if (staged.refused) {
+            newConflicts.push({
+              key: tomb.key,
+              reason: staged.refused,
+              detail:
+                staged.refused === "ambiguous"
+                  ? `${staged.candidates?.length ?? 0} pages claim this name: ${(staged.candidates ?? []).join(", ")}`
+                  : staged.refused === "name-mismatch"
+                    ? `${staged.filePath} sits at this key's derived path but claims another memory's name`
+                    : staged.refused === "touched-after-tombstone"
+                      ? `${staged.filePath} was committed in the vault after this key was forgotten ` +
+                        `(${tomb.deleted_at}), so the forget predates the page as it stands. To keep it, ` +
+                        `memory_remember key "${tomb.key}" with the file's body. To delete it, memory_forget it again.`
+                      : staged.refused === "not-a-memory"
+                        ? `${staged.filePath} is named ${tomb.key} but its frontmatter type is not a memory ` +
+                          `type, so it is not a memory page and was left alone`
+                        : `${staged.filePath} no longer hashes to the body the store recorded, ` +
+                          `nor to the last version mirrored here`,
+              seenAt: nowIso,
+            });
+            continue;
+          }
+          // Zero matches means the tombstone is already satisfied — the ordinary
+          // case, since a stdio forget deletes the file synchronously.
+          if (staged.existed) {
+            deleted++;
+            deletedPaths.add(path.relative(vaultRoot, staged.filePath).split(path.sep).join("/").toLowerCase());
+            if (staged.archivePath) {
+              deletedPaths.add(path.relative(vaultRoot, staged.archivePath).split(path.sep).join("/").toLowerCase());
+            }
+          }
+          settledKeys.add(tomb.key);
+          delete mirroredBodyHashes[tomb.key];
+          stagedDeletes.push(staged);
+        }
+
+        // Skipped on a truncated listing: a link to a row past the cap would look dangling. The vault's
+        // gate still checks the commit, so the batch is then held as a whole, as before this check.
+        const dangling = possiblyTruncated
+          ? new Map<string, HeldLinks>()
+          : await danglingPages(
+              changed.filter((r) => !staleSnapshots.has(r.key)),
+              deletedPaths
+            );
+
         for (const row of changed) {
           if (staleSnapshots.has(row.key)) continue;
           const heldLinks = dangling.get(row.key);
@@ -752,81 +860,6 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           settledKeys.add(row.key);
           if (staged.changed) written++;
           stagedWrites.push(staged);
-        }
-
-        // A memory_forget through the Worker soft-deletes the row and leaves the
-        // file. Each tombstone is resolved to its page by frontmatter `name` and
-        // deleted only if the body still hashes to what the store recorded.
-        let deleted = 0;
-        const stagedDeletes = [];
-        for (const tomb of tombstones) {
-          let expectedHash = tomb.content_hash ?? null;
-          if (tomb.type === null) {
-            // ADR-006 amendment (argus#762). An untyped row has no recorded
-            // hash, so the gate hashes the content the store still holds —
-            // exactly what upsertMemory would have stamped. It checks the page
-            // against the store's body; it does not backfill a guess.
-            const claimant = liveClaims.get(tomb.key);
-            if (claimant !== undefined) {
-              // Settled, not refused (argus#879). The page is the live memory's
-              // and stays; there is nothing left for a person to decide, and a
-              // refusal held for it never cleared.
-              settledKeys.add(tomb.key);
-              claimedNotes.push(`${tomb.key} (live memory "${claimant}")`);
-              continue;
-            }
-            if (possiblyTruncated) {
-              newConflicts.push({
-                key: tomb.key,
-                reason: "name-claimed",
-                detail:
-                  `the store listing may be truncated at ${storeLimit} rows, so no live memory can be ` +
-                  `ruled out as claiming the name ${tomb.key}. Nothing was deleted.`,
-                seenAt: nowIso,
-              });
-              continue;
-            }
-            if (expectedHash === null && typeof tomb.content === "string") {
-              expectedHash = await hashMemoryBody(tomb.content);
-            }
-          }
-          const staged = await stageMirrorDelete({
-            type: tomb.type,
-            key: tomb.key,
-            expectedHash,
-            // A file still at the body last mirrored here is a stale mirror of
-            // an earlier store version, not a hand edit (argus#559).
-            lastMirroredBodyHash: state.mirroredBodyHashes[tomb.key] ?? null,
-            deletedAt: tomb.deleted_at,
-          });
-          if (staged.refused) {
-            newConflicts.push({
-              key: tomb.key,
-              reason: staged.refused,
-              detail:
-                staged.refused === "ambiguous"
-                  ? `${staged.candidates?.length ?? 0} pages claim this name: ${(staged.candidates ?? []).join(", ")}`
-                  : staged.refused === "name-mismatch"
-                    ? `${staged.filePath} sits at this key's derived path but claims another memory's name`
-                    : staged.refused === "touched-after-tombstone"
-                      ? `${staged.filePath} was committed in the vault after this key was forgotten ` +
-                        `(${tomb.deleted_at}), so the forget predates the page as it stands. To keep it, ` +
-                        `memory_remember key "${tomb.key}" with the file's body. To delete it, memory_forget it again.`
-                      : staged.refused === "not-a-memory"
-                        ? `${staged.filePath} is named ${tomb.key} but its frontmatter type is not a memory ` +
-                          `type, so it is not a memory page and was left alone`
-                        : `${staged.filePath} no longer hashes to the body the store recorded, ` +
-                          `nor to the last version mirrored here`,
-              seenAt: nowIso,
-            });
-            continue;
-          }
-          // Zero matches means the tombstone is already satisfied — the ordinary
-          // case, since a stdio forget deletes the file synchronously.
-          if (staged.existed) deleted++;
-          settledKeys.add(tomb.key);
-          delete mirroredBodyHashes[tomb.key];
-          stagedDeletes.push(staged);
         }
 
         // A quiet run must neither commit nor touch the marker. Committing every
