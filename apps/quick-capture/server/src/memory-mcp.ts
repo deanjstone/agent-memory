@@ -1,5 +1,6 @@
 import { localDateString, type CaptureInput, type MemoryType } from "./capture.js";
 import { mcpUrl } from "./lib/links.js";
+import type { LinkOptions } from "./lib/links-core.js";
 
 // A `vault: context` capture is written through memory-mcp's remote endpoint, the
 // sanctioned write path (context#427, quick-capture#17): the Worker's `memory_remember`
@@ -75,8 +76,11 @@ export function buildMemoryWrite(input: CaptureInput, now: Date, sequence: numbe
  * scheme, host and port only, for a local or preview run: the path stays the registry's, and an
  * origin that carries a path (a full endpoint URL) is refused. An empty origin means none.
  */
-export function memoryMcpUrl(origin?: string): string {
-  return origin ? mcpUrl("memory", { origin }) : mcpUrl("memory");
+export function memoryMcpUrl(
+  origin?: string,
+  links: { readonly mcpUrl: (id: "memory", options?: LinkOptions) => string } = { mcpUrl },
+): string {
+  return origin ? links.mcpUrl("memory", { origin }) : links.mcpUrl("memory");
 }
 
 export interface MemoryWriterConfig {

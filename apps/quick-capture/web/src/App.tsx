@@ -19,8 +19,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useFontPreference } from "@/hooks/use-font-preference";
 import { useThemePreference } from "@/hooks/use-theme-preference";
-import { REGISTRY, appUrl } from "@/lib/links";
 import type { RenderLink } from "@/lib/nav-link";
+import { getRuntimeLinks } from "@/lib/runtime-links";
 import { themeCookieDomain } from "@/lib/theme-cookie-domain";
 import { CaptureError, loadRepos, postCapture } from "@/api";
 import type { CaptureType, MemoryType, Vault } from "@/api";
@@ -122,24 +122,27 @@ const SECTIONS: ShellSection[] = [
   { id: "capture", label: "Capture", href: "#capture", icon: <PenLineIcon aria-hidden="true" /> },
 ];
 
-const APPS: SwitcherApp[] = [
-  {
-    id: "capture",
-    name: "Quick Capture",
-    href: "/",
-    description: "Phone-first capture into the vault inbox",
-  },
-  ...REGISTRY.entries
-    .filter((entry) => entry.switcher && entry.status === "live")
-    .map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      href: appUrl(entry.id),
-      description: entry.description,
-    })),
-];
+export function buildSwitcherApps(links = getRuntimeLinks()): SwitcherApp[] {
+  return [
+    {
+      id: "capture",
+      name: "Quick Capture",
+      href: "/",
+      description: "Phone-first capture into the vault inbox",
+    },
+    ...links.registry.entries
+      .filter((entry) => entry.switcher && entry.status === "live")
+      .map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        href: links.appUrl(entry.id),
+        description: entry.description,
+      })),
+  ];
+}
 
 export function App() {
+  const apps = React.useMemo(() => buildSwitcherApps(), []);
   const cookieDomain =
     typeof window === "undefined" ? undefined : themeCookieDomain(window.location.hostname);
   const { preference, setMode } = useThemePreference({ cookieDomain });
@@ -235,7 +238,7 @@ export function App() {
       appName="Quick Capture"
       sections={SECTIONS}
       activeSectionId={inSettings ? undefined : "capture"}
-      apps={APPS}
+      apps={apps}
       currentAppId="capture"
       mode={preference.mode}
       onModeChange={setMode}

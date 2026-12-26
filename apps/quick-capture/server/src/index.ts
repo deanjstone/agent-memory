@@ -1,10 +1,12 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { loadHostConfig } from "./host-config.js";
 import { createMemoryWriter, memoryMcpUrl } from "./memory-mcp.js";
 import { createCaptureRouter } from "./routes/capture.js";
 import { createReposRouter } from "./routes/repos.js";
 import { createSupabaseClient } from "./supabase.js";
+import { createWebAssetsRouter } from "./web-assets.js";
 import { createWhimRouter } from "./whim/receiver.js";
 import { createWhimStore } from "./whim/store.js";
 import { createWhimWorker } from "./whim/worker.js";
@@ -12,10 +14,11 @@ import { createWhisperTranscriber, systemdMemoryCpuWrapper } from "./whim/whispe
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+const hostConfig = loadHostConfig(process.env);
 const PORT = Number(process.env.PORT ?? 3850);
 const CORTEX_INBOX_DIR =
   process.env.CAPTURE_INBOX_DIR ?? join(process.env.HOME ?? "", "CORTEX/00_INBOX");
-const MEMORY_MCP_URL = memoryMcpUrl(process.env.MEMORY_MCP_ORIGIN);
+const MEMORY_MCP_URL = memoryMcpUrl(process.env.MEMORY_MCP_ORIGIN, hostConfig.links);
 const MEMORY_MCP_TOKEN = process.env.MEMORY_MCP_TOKEN;
 const WEB_DIST_DIR = process.env.WEB_DIST_DIR ?? join(__dirname, "../../web/dist");
 
@@ -80,8 +83,14 @@ if (process.env.WHIM_RECEIVER_ENABLED === "1") {
   whimWorker.start();
 }
 app.use("/api", createCaptureRouter({ cortexInboxDir: CORTEX_INBOX_DIR, writeMemory }, supabase));
-app.use("/api", createReposRouter());
-app.use(express.static(WEB_DIST_DIR));
+app.use("/api", createReposRouter(hostConfig.curatedRepos));
+app.use(
+  createWebAssetsRouter({
+    webDistDir: WEB_DIST_DIR,
+    iconsDir: hostConfig.iconsDir,
+    clientLinks: hostConfig.clientLinks,
+  }),
+);
 
 app.listen(PORT, () => {
   console.log(`quick-capture listening on :${PORT}, cortex=${CORTEX_INBOX_DIR} context=${writeMemory ? MEMORY_MCP_URL : "unavailable"}`);
