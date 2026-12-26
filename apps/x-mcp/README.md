@@ -55,6 +55,11 @@ X_MCP_DEPLOY_HOST=<deploy-host> ./deploy.sh   # install runtime to ~/.argus/x-mc
 
 `deploy.sh` needs no secrets and writes no credential to disk.
 
+The runtime's packages are installed from this app's `pnpm-lock.yaml` and `pnpm-workspace.yaml`
+(their overrides) with `--frozen-lockfile`, through `scripts/install-runtime.sh`. The deploy then
+fails if the installed `hono` or `cross-spawn` is not the version the lockfile pins
+(`scripts/check-runtime-pins.mjs`), so a security pin always reaches the runtime or stops the deploy.
+
 In normal use nobody runs that by hand: a push to `main` deploys nothing, and the owner's
 Approve on the ops-hub promotion card fast-forwards `deploy` to a `main` commit. That push
 runs `deploy.sh` on the deploy runner (`.github/workflows/deploy.yml`) and cuts no version: the

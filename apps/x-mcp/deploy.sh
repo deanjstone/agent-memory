@@ -74,26 +74,12 @@ fi
 rsync -a --delete "${SRC_DIR}/dist/" "${RUNTIME_DIR}/dist/"
 ok "launch script installed, dist/ synced"
 
-step "[4/6] Installing runtime dependencies"
-cat > "${RUNTIME_DIR}/package.json" << 'EOF'
-{
-  "name": "x-mcp-runtime",
-  "version": "1.0.0",
-  "private": true,
-  "type": "commonjs",
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0",
-    "commander": "^12.1.0",
-    "dotenv": "^16.4.5",
-    "playwright": "^1.44.0",
-    "playwright-extra": "^4.3.6",
-    "puppeteer-extra-plugin-stealth": "^2.11.2",
-    "zod": "^3.25.36"
-  }
-}
-EOF
-pnpm install --prefix "${RUNTIME_DIR}" --silent
-ok "runtime node_modules installed"
+step "[4/6] Installing runtime dependencies from the app's lockfile"
+# The app's package.json, pnpm-lock.yaml and pnpm-workspace.yaml (its overrides) are copied into the
+# runtime and installed with --frozen-lockfile. The script then fails if the runtime resolved a
+# hono or cross-spawn version the lockfile does not pin.
+bash "${SRC_DIR}/scripts/install-runtime.sh" "${SRC_DIR}" "${RUNTIME_DIR}"
+ok "runtime node_modules installed from the lockfile, pins verified"
 
 step "[5/6] Ensuring the Chromium build Playwright expects is present"
 # No-op when the right revision is already in ~/.cache/ms-playwright.
