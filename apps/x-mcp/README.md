@@ -278,9 +278,10 @@ From a checkout at `origin/deploy` on the deploy host, after `deploy.sh` has bui
 
 ```bash
 node ~/.argus/x-mcp/dist/cli.js check
-# deploy.sh already links both units to this checkout and reloads systemd (step 6/6). To
-# link them by hand, for example after moving the checkout:
-bash ~/repos/agent-memory/apps/x-mcp/scripts/link-units.sh ~/repos/agent-memory/apps/x-mcp/systemd ~/.config/systemd/user
+# deploy.sh copies the units to ~/.argus/x-mcp/systemd/ and links them there, then reloads systemd
+# (step 6/6). The links point at that copy, not at a checkout, so a CI job's workspace can be
+# removed without breaking them. To link them by hand from the copy:
+bash ~/repos/agent-memory/apps/x-mcp/scripts/link-units.sh ~/.argus/x-mcp/systemd ~/.config/systemd/user
 systemd-analyze --user verify ~/.config/systemd/user/x-daily-pull.service ~/.config/systemd/user/x-daily-pull.timer
 systemctl --user enable --now x-daily-pull.timer
 systemctl --user list-timers x-daily-pull.timer

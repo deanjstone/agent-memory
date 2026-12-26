@@ -100,10 +100,15 @@ step "[5/6] Ensuring the Chromium build Playwright expects is present"
 PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm --dir "${RUNTIME_DIR}" exec playwright install chromium
 ok "chromium available"
 
-step "[6/6] Linking the x-daily-pull units to this checkout and reloading systemd"
-# Repoints any unit still linked into a retired checkout, reloads the user manager and
-# restarts the timer if it is enabled. check-unit-links.sh fails the deploy on any mismatch.
-bash "${SRC_DIR}/scripts/link-units.sh" "${SRC_DIR}/systemd" "${HOME}/.config/systemd/user"
+step "[6/6] Linking the x-daily-pull units to the runtime directory and reloading systemd"
+# SRC_DIR is the CI job's per-job workspace when the deploy runs from CI, and that folder is
+# removed when the job ends. The units are copied into the runtime directory first, so the links
+# point at files that outlast the job. link-units.sh repoints any unit or enable link still
+# pointing into a retired checkout, reloads the user manager and restarts the timer if it is
+# enabled. check-unit-links.sh fails the deploy on any mismatch or runner-workspace link.
+mkdir -p "${RUNTIME_DIR}/systemd"
+rsync -a --delete "${SRC_DIR}/systemd/" "${RUNTIME_DIR}/systemd/"
+bash "${SRC_DIR}/scripts/link-units.sh" "${RUNTIME_DIR}/systemd" "${HOME}/.config/systemd/user"
 ok "x-daily-pull units linked and systemd reloaded"
 
 echo
