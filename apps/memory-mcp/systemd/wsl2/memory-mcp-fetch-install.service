@@ -13,6 +13,6 @@ Restart=on-failure
 RestartSec=3min
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=%h/.bws_token
-ExecStart=/bin/bash %h/repos/memory-mcp/deploy.sh fetch-install
+ExecStart=/bin/bash %h/repos/agent-memory/apps/memory-mcp/deploy.sh fetch-install
 StandardOutput=journal
 StandardError=journal

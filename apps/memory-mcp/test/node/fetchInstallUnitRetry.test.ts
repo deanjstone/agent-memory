@@ -8,7 +8,7 @@
 // manager. The retry is a bounded `Restart=on-failure` instead. These tests pin
 // the directives on both machines' units so a unit edit cannot quietly drop them.
 import { describe, expect, it } from "vitest";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
 const PACKAGE_DIR = path.resolve(__dirname, "../..");
@@ -40,6 +40,25 @@ function seconds(value: string): number {
   const unitSeconds = { s: 1, sec: 1, min: 60, m: 60, h: 3600 }[match[2] ?? "s"]!;
   return Number(match[1]) * unitSeconds;
 }
+
+describe("memory-mcp systemd units", () => {
+  it("no unit names the old memory-mcp repo path", async () => {
+    const systemdDir = path.join(PACKAGE_DIR, "systemd");
+    const envs = await readdir(systemdDir);
+    const offenders: string[] = [];
+    for (const env of envs) {
+      const envDir = path.join(systemdDir, env);
+      const units = await readdir(envDir);
+      for (const unit of units) {
+        const text = await readFile(path.join(envDir, unit), "utf8");
+        if (text.includes("repos/memory-mcp")) {
+          offenders.push(`${env}/${unit}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
 
 describe.each(["wsl2", "homelab"])("%s memory-mcp-fetch-install.service", (env) => {
   const load = async () =>
@@ -75,5 +94,11 @@ describe.each(["wsl2", "homelab"])("%s memory-mcp-fetch-install.service", (env) 
   it("stays a oneshot", async () => {
     const { Service } = await load();
     expect(Service!.Type).toBe("oneshot");
+  });
+
+  it("runs deploy.sh from the agent-memory clone", async () => {
+    const { Service } = await load();
+    expect(Service!.ExecStart).toContain("repos/agent-memory/apps/memory-mcp/deploy.sh");
+    expect(Service!.ExecStart).not.toContain("repos/memory-mcp/deploy.sh");
   });
 });

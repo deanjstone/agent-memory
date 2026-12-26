@@ -20,6 +20,6 @@ Environment=PATH=%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/loca
 # it in a shell never hands the file to systemd, so nothing is echoed. The two
 # envs' units differ here for that reason; do not "unify" them by pointing this
 # one at EnvironmentFile= without first checking the token file's syntax.
-ExecStart=/bin/bash -c 'set -a; . "$HOME/.bws_token"; set +a; exec bash "$HOME/repos/memory-mcp/deploy.sh" fetch-install'
+ExecStart=/bin/bash -c 'set -a; . "$HOME/.bws_token"; set +a; exec bash "$HOME/repos/agent-memory/apps/memory-mcp/deploy.sh" fetch-install'
 StandardOutput=journal
 StandardError=journal
