@@ -40,33 +40,60 @@ on_target() { if (( LOCAL )); then bash -c "$1"; else ssh "${HOST}" "$1"; fi; }
 # rsync prefix for a target path: empty when local, `host:` otherwise.
 target() { if (( LOCAL )); then echo "$1"; else echo "${HOST}:$1"; fi; }
 
-step "[0/4] Resolving ${HOST} home directory"
+step "[0/5] Resolving ${HOST} home directory"
 REMOTE_HOME="$(on_target 'echo $HOME')"
 [[ -n "${REMOTE_HOME}" ]] || fail "could not resolve \$HOME on ${HOST}"
 DEST="${REMOTE_HOME}/.argus/quick-capture"
 ok "$(target "${DEST}")"
 
-step "[1/4] Building server"
+REMOTE_PATH_EXPORT='export PATH="$HOME/.local/share/fnm/aliases/default/bin:$PATH"'
+
+step "[1/5] Checking host config on ${HOST}"
+REQUIRE_HOST_CONFIG="${QUICK_CAPTURE_REQUIRE_HOST_CONFIG:-1}"
+if [[ "${REQUIRE_HOST_CONFIG}" == "0" ]]; then
+    ok "skipped (QUICK_CAPTURE_REQUIRE_HOST_CONFIG=0)"
+else
+    if (( LOCAL )); then
+        node "${SRC_DIR}/scripts/check-host-config.mjs" \
+            --env "${DEST}/.env" \
+            --placeholder-links "${SRC_DIR}/links.json" \
+            --default-icons "${SRC_DIR}/web/public/icons" \
+            || fail "host config check failed on ${HOST}; refusing before build/sync"
+    else
+        DEFAULT_ICONS_FLAG=""
+        if [[ -s "${SRC_DIR}/web/public/icons/apple-touch-icon.png" \
+           && -s "${SRC_DIR}/web/public/icons/icon-192.png" \
+           && -s "${SRC_DIR}/web/public/icons/icon-512.png" ]]; then
+            DEFAULT_ICONS_FLAG="--has-default-icons"
+        fi
+        PLACEHOLDER_B64="$(base64 < "${SRC_DIR}/links.json" | tr -d '\n')"
+        ssh "${HOST}" "${REMOTE_PATH_EXPORT} && node - --env '${DEST}/.env' --placeholder-links-b64 '${PLACEHOLDER_B64}' ${DEFAULT_ICONS_FLAG}" \
+            < "${SRC_DIR}/scripts/check-host-config.mjs" \
+            || fail "host config check failed on ${HOST}; refusing before build/sync"
+    fi
+    ok "host config verified"
+fi
+
+step "[2/5] Building server"
 cd "${SRC_DIR}/server"
 [[ -d node_modules ]] || pnpm install
 npx tsc -b
 ok "server/dist built"
 
-step "[2/4] Building web"
+step "[3/5] Building web"
 cd "${SRC_DIR}/web"
 [[ -d node_modules ]] || pnpm install
 pnpm run build
 ok "web/dist built"
 
-step "[3/4] Syncing to $(target "${DEST}")"
+step "[4/5] Syncing to $(target "${DEST}")"
 on_target "mkdir -p ${DEST}/server ${DEST}/web"
 rsync -a --delete "${SRC_DIR}/server/dist/" "$(target "${DEST}")/server/dist/"
 rsync -a "${SRC_DIR}/server/package.json" "${SRC_DIR}/server/pnpm-lock.yaml" "${SRC_DIR}/server/pnpm-workspace.yaml" "$(target "${DEST}")/server/"
 rsync -a --delete "${SRC_DIR}/web/dist/" "$(target "${DEST}")/web/dist/"
 ok "dist/ synced"
 
-step "[4/4] Installing prod deps + restarting service"
-REMOTE_PATH_EXPORT='export PATH="$HOME/.local/share/fnm/aliases/default/bin:$PATH"'
+step "[5/5] Installing prod deps + restarting service"
 on_target "${REMOTE_PATH_EXPORT} && cd ${DEST}/server && pnpm install --prod --frozen-lockfile"
 on_target "systemctl --user restart quick-capture"
 ok "quick-capture restarted"

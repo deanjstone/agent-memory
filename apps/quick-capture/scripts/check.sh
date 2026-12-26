@@ -109,6 +109,7 @@ else
   echo "check: step 4/6 bats" >&2
   command -v bats > /dev/null || fail "4/6" "bats is not installed (apt install bats)"
   bats test-deploy-lock.bats || fail "4/6" "bats test-deploy-lock.bats"
+  bats test-deploy-host-config.bats || fail "4/6" "bats test-deploy-host-config.bats"
   bats test-heavy-lock.bats || fail "4/6" "bats test-heavy-lock.bats"
 fi
 
