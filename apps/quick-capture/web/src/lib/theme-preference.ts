@@ -1,7 +1,9 @@
 export const THEMES = ["default", "t3-chat", "grove", "ocean", "ember", "iris"] as const
+export const OPT_IN_THEMES = ["ds"] as const
+export const ALL_THEMES = [...THEMES, ...OPT_IN_THEMES] as const
 export const MODES = ["light", "dark", "system"] as const
 
-export type Theme = (typeof THEMES)[number]
+export type Theme = (typeof ALL_THEMES)[number]
 export type ModePreference = (typeof MODES)[number]
 export type ThemePreference = { theme: Theme; mode: ModePreference }
 
@@ -36,7 +38,7 @@ export type ApplyOptions = {
   prefersDark: boolean
 }
 
-const isTheme = (value: string): value is Theme => (THEMES as readonly string[]).includes(value)
+const isTheme = (value: string): value is Theme => (ALL_THEMES as readonly string[]).includes(value)
 const isMode = (value: string): value is ModePreference => (MODES as readonly string[]).includes(value)
 
 export const serializePreference = ({ theme, mode }: ThemePreference) => `${theme}.${mode}`
@@ -175,7 +177,7 @@ export function watchSystemMode(
  */
 export const themeInitScript = () =>
   `(function(){var d=document,r=d.documentElement,n=${JSON.stringify(COOKIE_NAME)},` +
-  `themes=${JSON.stringify(THEMES)},modes=${JSON.stringify(MODES)},raw=null;` +
+  `themes=${JSON.stringify(ALL_THEMES)},modes=${JSON.stringify(MODES)},raw=null;` +
   `try{var m=d.cookie.match(new RegExp("(?:^|; )"+n+"=([^;]*)"));if(m)raw=decodeURIComponent(m[1])}catch(e){raw=null}` +
   `if(raw===null){try{raw=localStorage.getItem(n)}catch(e){raw=null}}` +
   `var p=(raw||"").split("."),t=p.length===2&&themes.indexOf(p[0])>-1?p[0]:${JSON.stringify(DEFAULT_THEME)},` +

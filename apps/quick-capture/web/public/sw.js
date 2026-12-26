@@ -1,4 +1,4 @@
-const CACHE_NAME = "quick-capture-shell-v2";
+const CACHE_NAME = "quick-capture-shell-v3";
 const OFFLINE_URL = "/offline.html";
 const SHELL_ASSETS = [OFFLINE_URL, "/manifest.json"];
 
