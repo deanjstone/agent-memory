@@ -14,5 +14,8 @@ for file in package.json pnpm-lock.yaml pnpm-workspace.yaml; do
   cp "${appDir}/${file}" "${runtimeDir}/${file}"
 done
 
+# Remove the previous install first: pnpm keeps orphaned copies in node_modules/.pnpm, and the
+# pin check reads that directory, so an old version would fail a correct install.
+rm -rf "${runtimeDir}/node_modules"
 (cd "$runtimeDir" && pnpm install --frozen-lockfile --prod --silent)
 node "${scriptDir}/check-runtime-pins.mjs" "${appDir}/pnpm-lock.yaml" "$runtimeDir"
