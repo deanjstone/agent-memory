@@ -18,6 +18,13 @@ DEST_DIR="$2"
 SYSTEMCTL_BIN="${SYSTEMCTL:-systemctl}"
 TIMER_UNIT="x-daily-pull.timer"
 
+# A CI runner job has no XDG_RUNTIME_DIR, so systemctl --user cannot reach the user manager.
+# Point it at the user's runtime directory when that exists, as homelab's deploy-service.sh does.
+RUNTIME_USER_ROOT="${RUNTIME_USER_ROOT:-/run/user}"
+if [[ -z "${XDG_RUNTIME_DIR:-}" && -d "${RUNTIME_USER_ROOT}/$(id -u)" ]]; then
+  export XDG_RUNTIME_DIR="${RUNTIME_USER_ROOT}/$(id -u)"
+fi
+
 mkdir -p "$DEST_DIR"
 
 for unit_path in "$SRC_DIR"/*.service "$SRC_DIR"/*.timer; do

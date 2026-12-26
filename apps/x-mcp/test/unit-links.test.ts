@@ -33,7 +33,7 @@ beforeEach(() => {
   const stub = join(root, "systemctl");
   writeFileSync(
     stub,
-    `#!/bin/sh\necho "$@" >> "${stubLog}"\nif [ "$2" = "is-enabled" ]; then cat "${stubEnabled}"; fi\nexit 0\n`,
+    `#!/bin/sh\nif [ -n "\${STUB_NEEDS_BUS:-}" ] && [ -z "\${XDG_RUNTIME_DIR:-}" ]; then echo "Failed to connect to bus: No medium found" >&2; exit 1; fi\necho "$@" >> "${stubLog}"\nif [ "$2" = "is-enabled" ]; then cat "${stubEnabled}"; fi\nexit 0\n`,
   );
   chmodSync(stub, 0o755);
 });
@@ -58,6 +58,16 @@ describe("link-units.sh", () => {
       expect(lstatSync(join(dest, unit)).isSymbolicLink()).toBe(true);
       expect(readlinkSync(join(dest, unit))).toBe(join(src, unit));
     }
+    expect(readFileSync(stubLog, "utf8")).toContain("--user daemon-reload");
+  });
+
+  it("reloads the user manager when the deploy runs with XDG_RUNTIME_DIR unset", () => {
+    const runtimeRoot = join(root, "run-user");
+    mkdirSync(join(runtimeRoot, String(process.getuid?.() ?? 0)), { recursive: true });
+    const env: NodeJS.ProcessEnv = { ...process.env, SYSTEMCTL: join(root, "systemctl"), STUB_NEEDS_BUS: "1", RUNTIME_USER_ROOT: runtimeRoot };
+    delete env.XDG_RUNTIME_DIR;
+    const result = spawnSync("bash", [linkScript, src, dest], { encoding: "utf8", env });
+    expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(stubLog, "utf8")).toContain("--user daemon-reload");
   });
 
