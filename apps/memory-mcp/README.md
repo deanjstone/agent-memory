@@ -289,7 +289,7 @@ That runtime is not this checkout. It is installed from a published GitHub Relea
 ```
 the owner promotes a commit: `deploy` is fast-forwarded to it
   → deploy.yml (GitHub Actions) publishes a `memory-mcp-<sha>` Release of this repo with a dist tarball
-  → deploy.yml's host install jobs move ~/repos/memory-mcp to origin/deploy, run
+  → deploy.yml's host install jobs move ~/repos/agent-memory to origin/deploy, run
     `deploy.sh install-units <env>` and `deploy.sh fetch-install` on each host
   → deploy.sh fetch-install installs it and writes ~/.argus/argus-context-mcp-server/.deployed-version
   → memory-mcp-fetch-install.timer also fires daily and catches the same release
@@ -333,7 +333,7 @@ the next release unless you force a reinstall on each machine:
 
 ```bash
 set -a; source ~/.bws_token; set +a
-bash ~/repos/memory-mcp/deploy.sh fetch-install --force   # then restart Claude Code
+bash ~/repos/agent-memory/apps/memory-mcp/deploy.sh fetch-install --force   # then restart Claude Code
 ```
 
 Rollback is the same command after blanking or deleting the secret.
@@ -533,7 +533,7 @@ If `SUPABASE_SERVICE_ROLE_KEY` is compromised (leaked in a log, committed by mis
    wrangler secret put SUPABASE_SERVICE_ROLE_KEY
    pnpm run deploy        # renders wrangler.deploy.jsonc first; a bare `wrangler deploy` would bind the D1 placeholder
    ```
-   Then set the new value in Secrets Manager, in the project `personal-machine-secrets`, under both `SUPABASE_SERVICE_ROLE_KEY` and `MEMORY_MCP_SUPABASE_SERVICE_ROLE_KEY`, and run `bash ~/repos/memory-mcp/deploy.sh fetch-install --force` on each machine to rewrite its `.env`.
+   Then set the new value in Secrets Manager, in the project `personal-machine-secrets`, under both `SUPABASE_SERVICE_ROLE_KEY` and `MEMORY_MCP_SUPABASE_SERVICE_ROLE_KEY`, and run `bash ~/repos/agent-memory/apps/memory-mcp/deploy.sh fetch-install --force` on each machine to rewrite its `.env`.
 3. **Update every local stdio config** using the old key — WSL2 `~/.claude/settings.json` and Windows `%USERPROFILE%\.claude\settings.json` (see [Wiring Claude Code](#wiring-claude-code)).
 4. **Update `scripts/.env`** if used for [local replica sync](#local-replica-sync).
 5. **Verify**: run a `memory_recall` from each wired client (remote + WSL2 stdio + Windows stdio) to confirm the new key works everywhere before considering rotation complete.
@@ -630,11 +630,11 @@ This package's `systemd --user` units live in [`systemd/<env>/`](systemd/): the 
 the `fetch-install` timer on WSL2, and `fetch-install` only on homelab. The two envs'
 `memory-mcp-fetch-install` units differ on purpose — see the comments in the homelab copy.
 Every `deploy` push runs `install-units` on each host (the host install jobs in `deploy.yml`), so a
-promotion installs or repoints them. To do it by hand, from the deploy copy (`~/repos/memory-mcp`,
+promotion installs or repoints them. To do it by hand, from the deploy copy (`~/repos/agent-memory`,
 detached at `origin/deploy`):
 
 ```bash
-bash ~/repos/memory-mcp/deploy.sh install-units wsl2      # or: homelab
+bash ~/repos/agent-memory/apps/memory-mcp/deploy.sh install-units wsl2      # or: homelab
 ```
 
 It refuses from any checkout that is not exactly `origin/deploy`: install scripts only run from
@@ -697,7 +697,7 @@ promotion card on the ops hub, which fast-forwards `deploy` to a commit already 
     `memory-mcp-<short sha>` Release at the promoted commit (a redeploy of the same commit is a
     no-op).
   - `Install host units (homelab)` and `Install host units (wsl2)`: after `Publish stdio release`, each
-    takes a host lock, moves the deploy copy (`~/repos/memory-mcp`) to `origin/deploy`, runs
+    takes a host lock, moves the deploy copy (`~/repos/agent-memory`) to `origin/deploy`, runs
     `deploy.sh install-units <env>`, then `deploy.sh fetch-install`, and reads back that both new
     units are loaded and `memory-mcp-fetch-install.timer` is active. Each runs on its environment's
     self-hosted deploy runner (`[self-hosted, homelab, deploy]` or `[self-hosted, wsl2-deploy]`). A
@@ -732,7 +732,7 @@ SHA. Never force-push `deploy`. The full rollback path is in [docs/direct-deploy
 
 **Break-glass** (a dead hub or runner only, at the owner's live approval of the exact command, from a
 checkout at `origin/deploy`): `pnpm run deploy` (`wrangler deploy`, which checks the checkout first),
-and on a machine `bash ~/repos/memory-mcp/deploy.sh fetch-install --force`.
+and on a machine `bash ~/repos/agent-memory/apps/memory-mcp/deploy.sh fetch-install --force`.
 
 ## Secrets
 

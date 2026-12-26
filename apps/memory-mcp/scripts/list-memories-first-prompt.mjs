@@ -20,7 +20,7 @@
  * through ./recall-log.mjs, when MEMORY_WORKER_URL and MEMORY_WORKER_TOKEN are set.
  *
  * Usage (hook):
- *   node ~/repos/memory-mcp/scripts/list-memories-first-prompt.mjs
+ *   node ~/repos/agent-memory/apps/memory-mcp/scripts/list-memories-first-prompt.mjs
  *
  * Manual test:
  *   echo '{"session_id":"test"}' | node scripts/list-memories-first-prompt.mjs

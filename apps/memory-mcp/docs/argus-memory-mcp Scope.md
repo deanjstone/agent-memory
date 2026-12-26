@@ -48,4 +48,4 @@ All three environments (WSL2, Oracle VM, Windows) connect to the same Supabase i
 
 - MCP server: `https://memory.example.com/mcp`
 - Backend: Supabase project (postgres + pgvector)
-- Source: `~/repos/memory-mcp/`
+- Source: `~/repos/agent-memory/apps/memory-mcp/`
