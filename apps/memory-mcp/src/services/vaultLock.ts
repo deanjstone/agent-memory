@@ -26,7 +26,7 @@
 // section never inherit the descriptor and cannot outlive their parent holding
 // the lock.
 import { spawn } from "node:child_process";
-import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -78,6 +78,48 @@ async function describeLastHolder(lockFile: string): Promise<string> {
   return ` (last recorded holder: "${record.holder}", pid ${record.pid}, since ${record.since})`;
 }
 
+// Linux clock ticks per second for /proc/<pid>/stat start times. The kernel
+// default on every Linux host this runs on; a different value only skews the age.
+const CLOCK_TICKS_PER_SECOND = 100;
+
+// Finds the process the kernel says holds the lockfile right now, from
+// /proc/locks (device:inode match), then names it with its command and how long
+// it has been running. Covers holders that never wrote a holder record, such as
+// the shell writers. Returns "" when nothing matches or /proc is unavailable.
+async function describeLockHolderProcess(lockFile: string): Promise<string> {
+  const lockStat = await stat(lockFile, { bigint: true }).catch(() => null);
+  if (!lockStat) return "";
+  const major = Number((lockStat.dev >> 8n) & 0xfffn);
+  const minor = Number(lockStat.dev & 0xffn);
+  const locks = await readFile("/proc/locks", "utf8").catch(() => "");
+  for (const line of locks.split("\n")) {
+    const fields = line.trim().split(/\s+/);
+    const devIno = fields[5]?.split(":");
+    if (!devIno || devIno.length !== 3 || fields[1] !== "FLOCK") continue;
+    const [majorHex, minorHex, inodeText] = devIno;
+    const sameFile =
+      parseInt(majorHex, 16) === major &&
+      parseInt(minorHex, 16) === minor &&
+      inodeText === lockStat.ino.toString();
+    if (!sameFile) continue;
+    const pid = Number(fields[4]);
+    return ` — held by pid ${pid} (${await describeProcess(pid)})`;
+  }
+  return "";
+}
+
+async function describeProcess(pid: number): Promise<string> {
+  const command = (await readFile(`/proc/${pid}/comm`, "utf8").catch(() => "unknown")).trim();
+  const statText = await readFile(`/proc/${pid}/stat`, "utf8").catch(() => "");
+  const afterName = statText.slice(statText.lastIndexOf(")") + 2).split(" ");
+  // starttime is field 22 of /proc/<pid>/stat; afterName[0] is field 3.
+  const startTicks = Number(afterName[19]);
+  const uptimeSeconds = Number((await readFile("/proc/uptime", "utf8").catch(() => "0")).split(" ")[0]);
+  if (!Number.isFinite(startTicks) || startTicks === 0) return `${command}, running for an unknown time`;
+  const ageSeconds = Math.max(0, Math.round(uptimeSeconds - startTicks / CLOCK_TICKS_PER_SECOND));
+  return `${command}, running ${ageSeconds}s`;
+}
+
 async function acquire(fd: number, lockFile: string, waitSeconds: number): Promise<void> {
   const child = spawn(
     "flock",
@@ -105,8 +147,9 @@ async function acquire(fd: number, lockFile: string, waitSeconds: number): Promi
   }
   if (outcome.code === CONFLICT_EXIT_CODE) {
     const lastHolder = await describeLastHolder(lockFile);
+    const liveHolder = await describeLockHolderProcess(lockFile);
     throw new Error(
-      `timed out after ${waitSeconds}s waiting for the kb git lock ${lockFile}${lastHolder} — another ` +
+      `timed out after ${waitSeconds}s waiting for the kb git lock ${lockFile}${liveHolder}${lastHolder} — another ` +
         `writer (kb-sync, the reconciler, a homelab runner or a manual \`flock\`) is holding it. ` +
         `Nothing was written; retry once it is released.`
     );
