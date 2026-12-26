@@ -30,39 +30,25 @@ const holders: ChildProcess[] = [];
 // resolves only once flock(1) has actually acquired it.
 // Its own process group, so cleanup can kill the holder and its sleep together.
 //
-// `heldUntil` resolves to a wall-clock timestamp (ms) the holder prints after
-// its sleep and before it exits — so while it still holds the lock. Anything
-// that ran under the lock after waiting on this holder ran at or after it.
-// Asserting that ordering, rather than a measured wait, keeps Node's own
-// event-loop latency out of the result (#529).
-async function holdLock(seconds: number): Promise<{ heldUntil: Promise<number> }> {
+// The holder writes `releaseMarker` after its sleep and before it exits, so the
+// file appears only while the lock is still held. A test that runs under the
+// lock checks the marker instead of comparing wall-clock times: Date.now() and
+// the holder's `date` can disagree when the clock steps (memory-mcp#4).
+async function holdLock(seconds: number): Promise<{ releaseMarker: string }> {
   await mkdir(path.dirname(lockFile), { recursive: true });
+  const releaseMarker = path.join(scratch, `holder-released-${holders.length}`);
   const child = spawn(
     "flock",
-    ["--exclusive", lockFile, "sh", "-c", `echo held; sleep ${seconds}; date +%s%3N`],
+    ["--exclusive", lockFile, "sh", "-c", `echo held; sleep ${seconds}; echo released > "${releaseMarker}"`],
     { stdio: ["ignore", "pipe", "inherit"], detached: true }
   );
   holders.push(child);
-  let stdout = "";
-  child.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
-    stdout += chunk;
-  });
   await new Promise<void>((resolve, reject) => {
-    child.stdout!.once("data", () => resolve());
+    child.stdout!.setEncoding("utf8").once("data", () => resolve());
     child.once("error", reject);
     child.once("exit", (code) => reject(new Error(`lock holder exited early (${code})`)));
   });
-  const heldUntil = new Promise<number>((resolve, reject) => {
-    child.once("close", (code) => {
-      const stamp = Number(stdout.trim().split("\n").at(-1));
-      if (code === 0 && Number.isFinite(stamp)) resolve(stamp);
-      else reject(new Error(`lock holder exited ${code} without a release timestamp: ${JSON.stringify(stdout)}`));
-    });
-  });
-  // Tests that never await it (the holder is killed in afterEach) must not
-  // surface an unhandled rejection.
-  heldUntil.catch(() => undefined);
-  return { heldUntil };
+  return { releaseMarker };
 }
 
 // Non-blocking probe from another process: true when the lock is free.
@@ -137,9 +123,9 @@ describe("withVaultLock", () => {
   });
 
   it("waits for a flock(1) holder to release, then runs", async () => {
-    const { heldUntil } = await holdLock(1);
-    const ranAt = await withVaultLock(async () => Date.now(), { waitSeconds: 10 });
-    expect(ranAt).toBeGreaterThanOrEqual(await heldUntil);
+    const { releaseMarker } = await holdLock(1);
+    const releasedBeforeRun = await withVaultLock(async () => existsSync(releaseMarker), { waitSeconds: 10 });
+    expect(releasedBeforeRun).toBe(true);
   });
 
   it("times out with an error naming the lockfile when the holder does not release", async () => {
@@ -204,20 +190,22 @@ describe("withVaultLock", () => {
   });
 
   it("makes a shell writer using `exec {fd}>lock; flock --wait` wait for it", async () => {
-    // The exact idiom kb-sync.sh and the homelab runners use.
-    const script = `exec {fd}>"${lockFile}"; flock --wait 10 "$fd" && date +%s%3N`;
+    // The exact idiom kb-sync.sh and the homelab runners use. The shell reports
+    // whether the marker exists once it has the lock: it can only get the lock
+    // after the critical section has written the marker and returned.
+    const releaseMarker = path.join(scratch, "shell-writer-released");
+    const script = `exec {fd}>"${lockFile}"; flock --wait 10 "$fd" && if [ -e "${releaseMarker}" ]; then echo after-release; else echo early; fi`;
     let shell: Promise<{ stdout: string }> | undefined;
-    let releasedAt = 0;
     await withVaultLock(
       async () => {
         shell = execFileAsync("bash", ["-c", script]);
         await new Promise((r) => setTimeout(r, 500));
-        releasedAt = Date.now();
+        await writeFile(releaseMarker, "released");
       },
       { waitSeconds: 1 }
     );
     const { stdout } = await shell!;
-    expect(Number(stdout.trim())).toBeGreaterThanOrEqual(releasedAt);
+    expect(stdout.trim()).toBe("after-release");
   });
 });
 
@@ -292,16 +280,15 @@ describe("vault writers honour the lock", () => {
   });
 
   it("memory_remember's mirror write proceeds once the holder releases", async () => {
-    const { heldUntil } = await holdLock(1);
+    const { releaseMarker } = await holdLock(1);
     const result = await writeContextMirror({
       type: "pattern",
       key: "test/after-release",
       content: "Lands once the lock is free.",
       lockWaitSeconds: 10,
     });
-    const finishedAt = Date.now();
     expect(result).toEqual({ ok: true });
-    expect(finishedAt).toBeGreaterThanOrEqual(await heldUntil);
+    expect(existsSync(releaseMarker)).toBe(true);
     expect(await git(remoteDir, ["log", "-1", "--format=%s", "main"])).toBe(
       "memory: pattern/test/after-release via memory_remember"
     );
