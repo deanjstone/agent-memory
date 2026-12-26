@@ -278,11 +278,10 @@ From a checkout at `origin/deploy` on the deploy host, after `deploy.sh` has bui
 
 ```bash
 node ~/.argus/x-mcp/dist/cli.js check
-mkdir -p ~/.config/systemd/user
-ln -sf ~/repos/x-mcp/systemd/x-daily-pull.service ~/.config/systemd/user/
-ln -sf ~/repos/x-mcp/systemd/x-daily-pull.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemd-analyze --user verify x-daily-pull.service x-daily-pull.timer
+# deploy.sh already links both units to this checkout and reloads systemd (step 6/6). To
+# link them by hand, for example after moving the checkout:
+bash ~/repos/agent-memory/apps/x-mcp/scripts/link-units.sh ~/repos/agent-memory/apps/x-mcp/systemd ~/.config/systemd/user
+systemd-analyze --user verify ~/.config/systemd/user/x-daily-pull.service ~/.config/systemd/user/x-daily-pull.timer
 systemctl --user enable --now x-daily-pull.timer
 systemctl --user list-timers x-daily-pull.timer
 ```

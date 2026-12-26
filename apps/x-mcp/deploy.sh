@@ -36,18 +36,18 @@ fail()  { echo; echo "✗ $*" >&2; exit 1; }
 command -v rsync &>/dev/null || fail "rsync not found"
 command -v pnpm &>/dev/null  || fail "pnpm not found"
 
-step "[1/5] Building"
+step "[1/6] Building"
 cd "$SRC_DIR"
 pnpm run build
 ok "dist/ built"
 
-step "[2/5] Writing ${RUNTIME_DIR}/.env"
+step "[2/6] Writing ${RUNTIME_DIR}/.env"
 mkdir -p "${RUNTIME_DIR}/auth"
 chmod 700 "${RUNTIME_DIR}/auth"
 bash "${SRC_DIR}/scripts/render-runtime-env.sh" "${RUNTIME_DIR}"
 ok ".env rendered from BWS (chmod 600), auth dir created (chmod 700)"
 
-step "[3/5] Installing launch script + syncing dist/"
+step "[3/6] Installing launch script + syncing dist/"
 mkdir -p "${HOME}/.argus/hooks"
 # ~/.argus/hooks is a symlink to argus-config/hooks on any machine set up by
 # install-hstb.sh (argus-config#178), which makes source and destination the
@@ -74,7 +74,7 @@ fi
 rsync -a --delete "${SRC_DIR}/dist/" "${RUNTIME_DIR}/dist/"
 ok "launch script installed, dist/ synced"
 
-step "[4/5] Installing runtime dependencies"
+step "[4/6] Installing runtime dependencies"
 cat > "${RUNTIME_DIR}/package.json" << 'EOF'
 {
   "name": "x-mcp-runtime",
@@ -95,10 +95,16 @@ EOF
 pnpm install --prefix "${RUNTIME_DIR}" --silent
 ok "runtime node_modules installed"
 
-step "[5/5] Ensuring the Chromium build Playwright expects is present"
+step "[5/6] Ensuring the Chromium build Playwright expects is present"
 # No-op when the right revision is already in ~/.cache/ms-playwright.
 PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm --dir "${RUNTIME_DIR}" exec playwright install chromium
 ok "chromium available"
+
+step "[6/6] Linking the x-daily-pull units to this checkout and reloading systemd"
+# Repoints any unit still linked into a retired checkout, reloads the user manager and
+# restarts the timer if it is enabled. check-unit-links.sh fails the deploy on any mismatch.
+bash "${SRC_DIR}/scripts/link-units.sh" "${SRC_DIR}/systemd" "${HOME}/.config/systemd/user"
+ok "x-daily-pull units linked and systemd reloaded"
 
 echo
 echo "✓ x-mcp deployed."
