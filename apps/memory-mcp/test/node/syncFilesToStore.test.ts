@@ -33,11 +33,11 @@ describe("sync-files-to-supabase", () => {
   let prefix = "";
   let caseNumber = 0;
 
-  const storedRows = [
-    { key: "pattern_on_disk", content: "Old body.", tags: ["pattern"], type: "pattern" },
-    { key: "preference_moved", content: "Moved body.", tags: ["preference"], type: "preference" },
-    { key: "example-theme-six/renamed-page", content: "Body.", tags: ["fact"], type: "fact" },
-    { key: "preferences/example-tables", content: "Same.", tags: ["preference"], type: "preference" },
+  const storedRows: Array<{ key: string; content: string; tags: string[]; type: string; updated_at?: string }> = [
+    { key: "pattern_on_disk", content: "Old body.", tags: ["pattern"], type: "pattern", updated_at: "" },
+    { key: "preference_moved", content: "Moved body.", tags: ["preference"], type: "preference", updated_at: "" },
+    { key: "example-theme-six/renamed-page", content: "Body.", tags: ["fact"], type: "fact", updated_at: "" },
+    { key: "preferences/example-tables", content: "Same.", tags: ["preference"], type: "preference", updated_at: "" },
   ];
   const tombstones = [{ key: "decisions/forgotten", type: "decision", deleted_at: "2026-10-17T00:00:00Z" }];
 
@@ -145,6 +145,21 @@ describe("sync-files-to-supabase", () => {
     expect(ops.map((o) => o.op).sort()).toEqual(["getAllMemories", "getTombstonedMemories", "upsertMemory"]);
     expect(upsertedKeys()).toEqual(["pattern_on_disk"]);
     expect(stdout).toMatch(/memory-sync \(worker\): 1 upserted, 0 errors/);
+  });
+
+  it("leaves a row updated after its page was last written alone", async () => {
+    // The page on disk is older than the row: the store update has not been
+    // mirrored yet, so overwriting the row with the page would undo it.
+    const row = storedRows[0];
+    const original = row.updated_at;
+    row.updated_at = "2099-01-01T00:00:00Z";
+    try {
+      await run();
+    } finally {
+      row.updated_at = original;
+    }
+
+    expect(upsertedKeys()).not.toContain("pattern_on_disk");
   });
 
   it("reads but never writes under MEMORY_SYNC_DRY_RUN", async () => {

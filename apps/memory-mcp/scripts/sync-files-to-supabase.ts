@@ -74,7 +74,11 @@ function log(message: string): void {
 const pages: SyncPage[] = [];
 for (const filePath of MEMORY_DIRS.flatMap(collectFiles)) {
   try {
-    const page = parseSyncPage(filePath, readFrontmatter(readFileSync(filePath, 'utf8')));
+    const page = parseSyncPage(
+      filePath,
+      readFrontmatter(readFileSync(filePath, 'utf8')),
+      statSync(filePath).mtimeMs
+    );
     if (page) pages.push(page);
   } catch (error) {
     console.error(`memory-sync: skipped unreadable ${filePath}: ${(error as Error).message}`);
@@ -124,10 +128,12 @@ await Promise.all(
 
 const created = plan.writes.filter((w) => w.change === 'created').length;
 const tombstoned = plan.skipped.filter((s) => s.reason === 'tombstoned').length;
-const untyped = plan.skipped.length - tombstoned;
+const rowNewer = plan.skipped.filter((s) => s.reason === 'row-newer').length;
+const untyped = plan.skipped.length - tombstoned - rowNewer;
 log(
   `${upserted} upserted, ${errors} errors (${created} created, ${plan.unchanged} unchanged, ` +
-    `${tombstoned} skipped as forgotten, ${untyped} skipped beside an untyped row` +
+    `${tombstoned} skipped as forgotten, ${untyped} skipped beside an untyped row, ` +
+    `${rowNewer} skipped for a newer store row` +
     `${plan.createsHeld ? ', creates held: listing may be truncated' : ''})`
 );
 if (dryRun) {

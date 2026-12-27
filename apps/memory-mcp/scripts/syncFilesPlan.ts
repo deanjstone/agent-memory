@@ -14,7 +14,10 @@
 // A page is matched to its row by the reindex's rule (contextReindex.ts), which
 // is the mirror's own file-name rule: a typed row claims the page whose stem or
 // `name` equals mirrorFileNameFor(type, key), or equals the key itself for a
-// page migrated before that naming. Only a changed body is written.
+// page migrated before that naming. Only a changed body is written, and only
+// when the page is at least as new as its row: a row updated after the page was
+// last written has a memory update the mirror has not published yet, and writing
+// the older page back would undo it silently (agent-memory#23).
 //
 // Imports nothing at runtime: the mirror's rule and the frontmatter reader are
 // passed in, so this module loads the same way from the source tree (tests) and
@@ -39,6 +42,8 @@ export interface SyncPage {
   body: string;
   critical: boolean;
   lifecycle: MemoryLifecycle;
+  // File mtime, the last time the page was written (by the mirror or an edit).
+  modifiedAtMs: number;
 }
 
 export interface SyncRow {
@@ -47,6 +52,9 @@ export interface SyncRow {
   content: string;
   tags: string[];
   lifecycle?: MemoryLifecycle;
+  // Set by the store; absent or unparseable on older listings, which lets the
+  // page win as before.
+  updated_at?: string;
 }
 
 export interface SyncTombstone {
@@ -71,7 +79,10 @@ export interface SyncSkip {
   // untyped-row: a live untyped row already holds the page's stem or name.
   //              Writing would refresh or retype it; argus#742 decides its
   //              fate, not a session start.
-  reason: "tombstoned" | "untyped-row";
+  // row-newer:   the store row was updated after the page was last written, so
+  //              the page is a publish still in flight (or stale). Writing it
+  //              would overwrite the newer memory (agent-memory#23).
+  reason: "tombstoned" | "untyped-row" | "row-newer";
 }
 
 export interface SyncPlan {
@@ -98,7 +109,7 @@ interface FrontmatterLike {
 // A page the sync may write, or null. A page without a v2 memory `type` is
 // never synced: it has no typed row to match, and syncing it could only create
 // an untyped one.
-export function parseSyncPage(file: string, frontmatter: FrontmatterLike): SyncPage | null {
+export function parseSyncPage(file: string, frontmatter: FrontmatterLike, modifiedAtMs: number): SyncPage | null {
   const type = frontmatter.scalar("type");
   if (!type || !MEMORY_TYPES.has(type)) return null;
   const body = frontmatter.body.trim();
@@ -118,7 +129,17 @@ export function parseSyncPage(file: string, frontmatter: FrontmatterLike): SyncP
       superseded_by: frontmatter.scalar("superseded_by"),
       superseded_at: frontmatter.scalar("superseded_at"),
     },
+    modifiedAtMs,
   };
+}
+
+// Compared as instants: the store's timestamps are not guaranteed to share one
+// textual format (Supabase's `+00:00` vs D1's `Z`). Missing or unparseable is 0,
+// so an old row never blocks a page write.
+function rowUpdatedAtMs(row: SyncRow): number {
+  if (!row.updated_at) return 0;
+  const ms = Date.parse(row.updated_at);
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 export function planSync(input: SyncInput): SyncPlan {
@@ -155,6 +176,12 @@ export function planSync(input: SyncInput): SyncPlan {
       (page.lifecycle.superseded_at ?? null) === (row.lifecycle?.superseded_at ?? null);
     if (page.body === row.content.trim() && lifecycleMatches) {
       unchanged += 1;
+      continue;
+    }
+    // The row changed after the page was last written: the mirror has not
+    // published the newer store memory yet, so the page must not overwrite it.
+    if (rowUpdatedAtMs(row) > page.modifiedAtMs) {
+      skipped.push({ file: page.file, key: row.key, reason: "row-newer" });
       continue;
     }
     writes.push({ key: row.key, content: page.body, tags: row.tags, type: page.type, lifecycle: page.lifecycle, change: "updated" });
