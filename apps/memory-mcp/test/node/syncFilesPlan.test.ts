@@ -12,20 +12,20 @@ import { readFrontmatter } from "../../src/utils/frontmatter.js";
 import { mirrorFileNameFor } from "../../src/utils/mirrorFileName.js";
 
 // The runtime script passes the same two modules, compiled beside it.
-const parseSyncPage = (file: string, raw: string) => parse(file, readFrontmatter(raw));
+const parseSyncPage = (file: string, raw: string, modifiedAtMs = 0) => parse(file, readFrontmatter(raw), modifiedAtMs);
 const planSync = (input: Omit<SyncInput, "fileNameFor">) => plan_({ ...input, fileNameFor: mirrorFileNameFor });
 
-function page(stem: string, frontmatter: Record<string, string>, body: string) {
+function page(stem: string, frontmatter: Record<string, string>, body: string, modifiedAtMs = 0) {
   const fm = Object.entries(frontmatter)
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n");
-  const parsed = parseSyncPage(`${stem}.md`, `---\n${fm}\n---\n\n${body}\n`);
+  const parsed = parseSyncPage(`${stem}.md`, `---\n${fm}\n---\n\n${body}\n`, modifiedAtMs);
   if (!parsed) throw new Error(`fixture ${stem} did not parse`);
   return parsed;
 }
 
-function row(key: string, type: SyncRow["type"], content: string, tags?: string[]): SyncRow {
-  return { key, type, content, tags: tags ?? (type ? [type, "source:stdio"] : []) };
+function row(key: string, type: SyncRow["type"], content: string, tags?: string[], updatedAt?: string): SyncRow {
+  return { key, type, content, tags: tags ?? (type ? [type, "source:stdio"] : []), updated_at: updatedAt };
 }
 
 describe("parseSyncPage", () => {
@@ -36,6 +36,12 @@ describe("parseSyncPage", () => {
 
   it("skips a page with an empty body", () => {
     expect(parseSyncPage("fact_x.md", "---\nname: fact_x\ntype: fact\n---\n\n")).toBeNull();
+  });
+
+  it("carries the page's last-modified time so the planner can compare it with the row", () => {
+    expect(parseSyncPage("fact_x.md", "---\ntype: fact\n---\n\nBody.\n", 1766800426000)).toMatchObject({
+      modifiedAtMs: 1766800426000,
+    });
   });
 
   it("falls back to the stem when the page has no name", () => {
@@ -78,6 +84,40 @@ describe("planSync", () => {
         change: "updated",
       },
     ]);
+  });
+
+  it("leaves a row updated after its page was last published alone", () => {
+    // Live 27 Dec 2026: memory_remember updated the row at 11:53:46 AEDT; the
+    // mirror publish took until 11:54:27. A session-start sync in between saw
+    // the older page body and overwrote the newer row with it.
+    const plan = planSync({
+      pages: [page("fact_racing", { name: "fact_racing", type: "fact" }, "Old body.", Date.parse("2026-12-27T00:53:40Z"))],
+      rows: [row("fact_racing", "fact", "New body.", undefined, "2026-12-27T00:53:46Z")],
+      tombstones: [],
+    });
+
+    expect(plan.writes).toEqual([]);
+    expect(plan.skipped).toEqual([{ file: "fact_racing.md", key: "fact_racing", reason: "row-newer" }]);
+  });
+
+  it("updates a row from a page edited in the vault after the row was last updated", () => {
+    const plan = planSync({
+      pages: [page("fact_vault_edit", { name: "fact_vault_edit", type: "fact" }, "Edited in vault.", Date.parse("2026-12-27T00:54:30Z"))],
+      rows: [row("fact_vault_edit", "fact", "Stored body.", undefined, "2026-12-27T00:53:46Z")],
+      tombstones: [],
+    });
+
+    expect(plan.writes).toEqual([
+      {
+        key: "fact_vault_edit",
+        content: "Edited in vault.",
+        tags: ["fact", "source:stdio"],
+        type: "fact",
+        lifecycle: { status: null, stale_after: null, superseded_by: null, superseded_at: null },
+        change: "updated",
+      },
+    ]);
+    expect(plan.skipped).toEqual([]);
   });
 
   it("syncs lifecycle-only changes from frontmatter to the store", () => {
