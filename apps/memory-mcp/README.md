@@ -651,6 +651,13 @@ boot-time catch-up run can start with no network; the retry covers that
 (#965). `test/node/fetchInstallUnitRetry.test.ts`
 pins the directives.
 
+On the homelab, the unit starts `fetch-install` through the catch-up lane wrapper
+(`~/repos/homelab/services/catchup-lane/catchup-heavy.sh`, homelab#689). Inside the first hour
+after boot the run waits its turn in the lane; later it runs the job as-is, and the daily
+schedule is unchanged. If the wrapper file is absent, the unit runs `deploy.sh` directly, so a
+missing file never stops the install. `TimeoutStartSec=10000` covers the lane wait (7200 s),
+the I/O wait (900 s) and the job. Installed units only change after the owner reinstalls them.
+
 Its own health is worth watching: if the timer is not running, writes accumulate in the
 store and never reach disk, and nothing else surfaces that. `lastRunAt` in the heartbeat
 file (`~/.argus/memory-reconcile-heartbeat.json`) is the thing to inspect; it also records
