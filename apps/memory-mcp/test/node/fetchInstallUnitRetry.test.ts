@@ -85,10 +85,10 @@ describe.each(["wsl2", "homelab"])("%s memory-mcp-fetch-install.service", (env) 
     expect(burst * seconds(Service!.RestartSec!)).toBeLessThan(interval);
   });
 
-  it("covers the boot window: retries span at least 15 minutes", async () => {
+  it("covers the boot window: retries span at least 60 minutes", async () => {
     const { Unit, Service } = await load();
     const span = (Number(Unit!.StartLimitBurst) - 1) * seconds(Service!.RestartSec!);
-    expect(span).toBeGreaterThanOrEqual(15 * 60);
+    expect(span).toBeGreaterThanOrEqual(60 * 60);
   });
 
   it("stays a oneshot", async () => {
