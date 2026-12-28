@@ -645,8 +645,8 @@ is repointed here; that is the cutover from argus. A real file already at a dest
 Old-name links are left alone too. `argus-config`'s installer still
 checks that each timer is actually firing — a linked but dormant timer is how argus#322 happened.
 
-The `fetch-install` service retries a failed run (`Restart=on-failure`, 3 minutes apart, 10
-starts per hour). A `--user` unit cannot order itself after `network-online.target`, so the
+The `fetch-install` service retries a failed run (`Restart=on-failure`, 3 minutes apart, 21
+starts per 2 hours, so the retries span about an hour after boot). A `--user` unit cannot order itself after `network-online.target`, so the
 boot-time catch-up run can start with no network; the retry covers that
 (#965). `test/node/fetchInstallUnitRetry.test.ts`
 pins the directives.
