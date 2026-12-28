@@ -102,3 +102,45 @@ describe.each(["wsl2", "homelab"])("%s memory-mcp-fetch-install.service", (env) 
     expect(Service!.ExecStart).not.toContain("repos/memory-mcp/deploy.sh");
   });
 });
+
+// homelab#689 / homelab#709: a boot-time catch-up run waits its turn in the
+// catch-up lane. The wrapper lives in the homelab repo, so the unit must still
+// run deploy.sh directly when the wrapper file is absent.
+const LANE_WRAPPER = "repos/homelab/services/catchup-lane/catchup-heavy.sh";
+const LANE_WAIT_SEC = 7200; // CATCHUP_LANE_WAIT_SEC default
+const IO_WAIT_SEC = 900; // CATCHUP_IO_WAIT_SEC default
+const JOB_RUN_SEC = 1800; // fetch-install's own run time, generous for pnpm install
+const KILL_GRACE_SEC = 30; // timeout --kill-after=30
+
+describe("homelab memory-mcp-fetch-install.service catch-up lane", () => {
+  const load = async () =>
+    parseUnit(
+      await readFile(
+        path.join(PACKAGE_DIR, "systemd", "homelab", "memory-mcp-fetch-install.service"),
+        "utf8",
+      ),
+    );
+
+  it("starts the job through the catch-up lane wrapper", async () => {
+    const { Service } = await load();
+    expect(Service!.ExecStart).toContain(LANE_WRAPPER);
+  });
+
+  it("falls back to running deploy.sh directly when the wrapper file is absent", async () => {
+    const { Service } = await load();
+    const execStart = Service!.ExecStart!;
+    expect(execStart).toMatch(/if \[ -f "\$lane" ]; then exec bash "\$lane" /);
+    expect(execStart).toMatch(/exec bash "\$HOME\/repos\/agent-memory\/apps\/memory-mcp\/deploy\.sh" fetch-install'$/);
+  });
+
+  it("does not cap the job itself, so behaviour outside the boot window is unchanged", async () => {
+    const { Service } = await load();
+    expect(Service!.Environment ?? "").not.toContain("CATCHUP_JOB_MAX_SEC");
+  });
+
+  it("gives the start timeout room for the lane wait, the I/O wait and the job", async () => {
+    const { Service } = await load();
+    const required = LANE_WAIT_SEC + IO_WAIT_SEC + JOB_RUN_SEC + KILL_GRACE_SEC;
+    expect(seconds(Service!.TimeoutStartSec!)).toBeGreaterThan(required);
+  });
+});
