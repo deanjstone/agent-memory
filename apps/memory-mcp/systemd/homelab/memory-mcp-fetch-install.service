@@ -21,6 +21,13 @@ Environment=PATH=%h/.local/share/fnm/aliases/default/bin:%h/.local/bin:/usr/loca
 # it in a shell never hands the file to systemd, so nothing is echoed. The two
 # envs' units differ here for that reason; do not "unify" them by pointing this
 # one at EnvironmentFile= without first checking the token file's syntax.
-ExecStart=/bin/bash -c 'set -a; . "$HOME/.bws_token"; set +a; exec bash "$HOME/repos/agent-memory/apps/memory-mcp/deploy.sh" fetch-install'
+# Inside the first hour after boot the catch-up lane (homelab#689) runs this one
+# at a time, after the other missed heavy jobs; later it runs the job as-is. If
+# the homelab wrapper is not on disk, the job runs directly, as before.
+# TimeoutStartSec covers the lane wait (7200 s), the I/O wait (900 s) and the job
+# (about 1800 s), plus the 30 s kill grace; without it systemd would kill a job
+# still queued behind the lane.
+TimeoutStartSec=10000
+ExecStart=/bin/bash -c 'set -a; . "$HOME/.bws_token"; set +a; lane="$HOME/repos/homelab/services/catchup-lane/catchup-heavy.sh"; if [ -f "$lane" ]; then exec bash "$lane" bash "$HOME/repos/agent-memory/apps/memory-mcp/deploy.sh" fetch-install; fi; exec bash "$HOME/repos/agent-memory/apps/memory-mcp/deploy.sh" fetch-install'
 StandardOutput=journal
 StandardError=journal
