@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BODY_BUDGET_BYTES, fitBody, parseBody, renderBody } from "../../src/distil/compose";
-import { LINK_STYLE } from "../../src/link-style";
+import { decodeLinkPath, LINK_STYLE } from "../../src/link-style";
 
 const entry = (n: number, gist = "a reasonably long gist about what the post said, in one line") => ({
   link: `SOURCES/x_someone_${1000 + n}`,
@@ -94,5 +94,34 @@ describe("markdown links (argus#1128, context#426)", () => {
     const result = fitBody({ title: "T", summary: "S", entries }, BODY_BUDGET_BYTES, "markdown");
     expect(result.fits).toBe(true);
     for (const e of entries) expect(result.body).toContain(`](../${e.link}.md)`);
+  });
+});
+
+describe("a stored link with a bare percent sign (agent-memory#22)", () => {
+  const stored = [
+    "# Caveman",
+    "",
+    "Summary.",
+    "",
+    "## Posts",
+    "",
+    "- [Caveman save](../SOURCES/x_someone_2/60-90%%20less.md) — a gist",
+  ].join("\n");
+
+  it("decodes a bare percent sign beside encoded spaces to the vault path", () => {
+    expect(decodeLinkPath("SOURCES/x_someone_2/60-90%%20less")).toBe("SOURCES/x_someone_2/60-90% less");
+  });
+
+  it("reads the line as one entry and writes it back as one correct link", () => {
+    const body = parseBody(stored);
+    expect(body.entries).toEqual([{ link: "SOURCES/x_someone_2/60-90% less", title: "Caveman save", gist: "a gist" }]);
+
+    const rewritten = renderBody(body, "markdown");
+    const linkLines = rewritten.split("\n").filter((line) => line.includes("](../"));
+    expect(linkLines).toEqual(["- [Caveman save](../SOURCES/x_someone_2/60-90%25%20less.md) — a gist"]);
+  });
+
+  it("keeps links that decode today exactly as before", () => {
+    expect(decodeLinkPath("SOURCES/x_someone_2/plain%20name")).toBe("SOURCES/x_someone_2/plain name");
   });
 });

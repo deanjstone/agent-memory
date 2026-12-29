@@ -24,11 +24,21 @@ export function encodeLinkPath(path: string): string {
     .join("/");
 }
 
-/** Decode a percent-encoded link path back to the vault path used in memory entries. */
+/**
+ * Decode a percent-encoded link path back to the vault path used in memory entries.
+ * A bare `%` that starts no valid escape (`60-90%%20less`) is escaped first, so the
+ * stored link repairs to the file name it was meant for instead of being kept encoded.
+ */
 export function decodeLinkPath(path: string): string {
   try {
     return decodeURIComponent(path);
   } catch {
-    return path;
+    const escapedBarePercents = path.replace(/%(?![0-9A-Fa-f]{2})/g, "%25");
+    try {
+      return decodeURIComponent(escapedBarePercents);
+    } catch {
+      // Not repairable (for example a lone UTF-8 byte): keep the path as stored.
+      return path;
+    }
   }
 }
