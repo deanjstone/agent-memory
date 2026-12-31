@@ -10,7 +10,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { reconcileContextMirror } from "../../src/services/contextReconciler.js";
-import { writeContextMirror } from "../../src/services/contextMirror.js";
+import { mirrorFileNameFor, writeContextMirror } from "../../src/services/contextMirror.js";
 import { reconcileLogLines } from "../../src/services/reconcileLog.js";
 import type { Memory, MemoryType, TombstonedMemory } from "../../src/types.js";
 import { hashMemoryBody } from "../../src/utils/contentHash.js";
@@ -913,6 +913,93 @@ describe("contextReconciler", () => {
   // next run finds the row already in step: 0 writes, 0 deletions, and only the
   // marker's cursor, reconciledKeys and mirroredBodyHashes move. Committing that
   // made 225 of the 233 reconcile commits in a week, each one a push to context.
+  describe("a commit hook refusing one page (agent-memory#45)", () => {
+    const leakyBody = "contact PII-MARKER-7 for the details";
+    let hookDir: string;
+
+    async function installRefusingHook(): Promise<void> {
+      const hookFile = path.join(hookDir, "pre-commit");
+      await writeFile(
+        hookFile,
+        "#!/bin/sh\nif git diff --cached -U0 | grep -q 'PII-MARKER-7'; then echo 'rule: pii-email' >&2; exit 1; fi\nexit 0\n"
+      );
+      await chmod(hookFile, 0o755);
+    }
+
+    async function remoteMemoryFiles(): Promise<string[]> {
+      const { stdout } = await execFileAsync("git", ["ls-tree", "-r", "--name-only", "main", "--", "MEMORY"], { cwd: remoteDir });
+      return stdout.split("\n").filter(Boolean);
+    }
+
+    async function readState(): Promise<{ conflicts: { key: string; reason: string }[]; mirroredBodyHashes: Record<string, string> }> {
+      return JSON.parse(await readFile(stateFile, "utf8"));
+    }
+
+    beforeEach(async () => {
+      hookDir = await mkdtemp(path.join(tmpdir(), "mcp-reconcile-hooks-"));
+      await installRefusingHook();
+      await git(vaultDir, ["config", "core.hooksPath", hookDir]);
+    });
+
+    afterEach(async () => {
+      await rm(hookDir, { recursive: true, force: true });
+    });
+
+    it("holds back the refused page, commits and pushes the rest, and says which rule refused it", async () => {
+      const store = new FakeStore([
+        { key: "clean/one", type: "pattern", content: "clean body one" },
+        { key: "leaky/two", type: "decision", content: leakyBody },
+        { key: "clean/three", type: "reference", content: "clean body three" },
+      ]);
+      const before = await commitCount(vaultDir);
+
+      const result = await reconcileContextMirror({ service: store });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      expect(result.written).toBe(2);
+      expect(await commitCount(vaultDir)).toBe(before + 1);
+      expect(await revParse(remoteDir, "main")).toBe(await revParse(vaultDir, "main"));
+      const files = await remoteMemoryFiles();
+      expect(files).toContain(path.posix.join("MEMORY", mirrorFileNameFor("pattern", "clean/one")));
+      expect(files).toContain(path.posix.join("MEMORY", mirrorFileNameFor("reference", "clean/three")));
+      expect(files).not.toContain(path.posix.join("MEMORY", mirrorFileNameFor("decision", "leaky/two")));
+
+      const heartbeat = JSON.parse(await readFile(heartbeatFile, "utf8")) as { refusals: { key: string; reason: string; detail: string }[] };
+      const refusal = heartbeat.refusals.find((entry) => entry.key === "leaky/two");
+      expect(refusal?.reason).toBe("commit-refused");
+      expect(refusal?.detail).toContain("rule pii-email");
+      expect(JSON.stringify(heartbeat)).not.toContain("PII-MARKER-7");
+      expect(result.warning).toContain("held out of the commit");
+
+      const state = await readState();
+      expect(state.mirroredBodyHashes["leaky/two"]).toBeUndefined();
+      expect(state.conflicts.map((conflict) => conflict.key)).toContain("leaky/two");
+    });
+
+    it("retries the held page on later runs, and writes it once the hook passes", async () => {
+      const store = new FakeStore([
+        { key: "clean/one", type: "pattern", content: "clean body one" },
+        { key: "leaky/two", type: "decision", content: leakyBody },
+      ]);
+      await reconcileContextMirror({ service: store });
+
+      const second = await reconcileContextMirror({ service: store });
+      expect(second.ok).toBe(true);
+      const heartbeatStill = JSON.parse(await readFile(heartbeatFile, "utf8")) as { refusals: { key: string }[] };
+      expect(heartbeatStill.refusals.map((entry) => entry.key)).toContain("leaky/two");
+      expect(await remoteMemoryFiles()).not.toContain(path.posix.join("MEMORY", mirrorFileNameFor("decision", "leaky/two")));
+
+      await git(vaultDir, ["config", "--unset", "core.hooksPath"]);
+      const third = await reconcileContextMirror({ service: store });
+
+      expect(third.ok).toBe(true);
+      expect(await remoteMemoryFiles()).toContain(path.posix.join("MEMORY", mirrorFileNameFor("decision", "leaky/two")));
+      const heartbeatAfter = JSON.parse(await readFile(heartbeatFile, "utf8")) as { refusals: unknown[] };
+      expect(heartbeatAfter.refusals).toEqual([]);
+    });
+  });
+
   describe("bookkeeping-only runs (argus#772)", () => {
     async function headMessage(): Promise<string> {
       const { stdout } = await execFileAsync("git", ["log", "-1", "--format=%B", "main"], { cwd: remoteDir });

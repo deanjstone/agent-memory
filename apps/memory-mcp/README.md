@@ -599,6 +599,10 @@ still written and pushed. The held page is recorded in the heartbeat's `refusals
 line and the link (`reason: "dangling-link"`), and retried every run until the link resolves.
 A page carrying the old `[[wikilink]]` form is held the same way (`reason: "wikilink"`) until it
 is rewritten as a markdown link.
+If the vault's commit hook refuses a staged page (agent-memory#45), the reconciler finds that page
+by running the hook on each staged memory file alone, holds it out, and commits the rest of the
+batch with the marker updated. The page is recorded as `reason: "commit-refused"` with the hook's
+rule id and no matched text, and is retried every run. The commit is never made with `--no-verify`.
 The `memory_remember` reply names such a link at the write, so the writer finds out at once
 (memory-mcp#120). A link to a hand-written
 vault page the store does not hold is checked against the vault's git index, so it is accepted.

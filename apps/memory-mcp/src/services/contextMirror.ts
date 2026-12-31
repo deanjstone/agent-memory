@@ -456,10 +456,26 @@ export interface CommitResult {
   // this commit (memory-mcp#5). The commit WAS pushed; this says it carries more
   // than the write.
   gateNote?: string;
+  // Set when the commit hook refused one or more staged memory files. Nothing was
+  // committed; the caller holds these files back and commits again.
+  refused?: CommitRefusal[];
 }
 
-export async function commitContextMirror(message: string): Promise<CommitResult> {
-  if (publishRoots.getStore() !== undefined) return publishCommit(message);
+// A staged memory file the commit hook refused, found by running the hook on that file alone.
+export interface CommitRefusal {
+  // Vault-relative, forward-slash path of the refused file.
+  path: string;
+  // The rule id the hook's output names, or "unknown". Never the matched text.
+  rule: string;
+}
+
+export interface CommitOptions {
+  // Vault-relative paths kept out of this commit, unstaged after `git add -A`.
+  holdBack?: ReadonlySet<string>;
+}
+
+export async function commitContextMirror(message: string, options: CommitOptions = {}): Promise<CommitResult> {
+  if (publishRoots.getStore() !== undefined) return publishCommit(message, options.holdBack ?? new Set());
 
   // Checked before staging, so a refusal leaves the index exactly as it was.
   const unsafe = await unsafeVaultState();
@@ -562,14 +578,21 @@ function gitErrorText(err: unknown): string {
 // and again after a rebase, since the replayed commit is a different tree from the one the
 // first run passed. A red commit is auto-repaired once, then held and never pushed
 // (mirrorGate.ts). The in-place path above has no caller outside tests; every writer runs here.
-async function publishCommit(message: string): Promise<CommitResult> {
-  const committed = await phase("commit", async () => {
+async function publishCommit(message: string, holdBack: ReadonlySet<string>): Promise<CommitResult> {
+  const staged = await phase("commit", async (): Promise<CommitResult | null> => {
     await git(["add", "-A"]);
-    if (!(await hasStagedChanges())) return false;
-    await git(["commit", "-q", "-m", message]);
-    return true;
+    if (holdBack.size > 0) await git(["reset", "-q", "--", ...holdBack]);
+    if (!(await hasStagedChanges())) return { committed: false };
+    try {
+      await git(["commit", "-q", "-m", message]);
+    } catch (err) {
+      const refused = await findCommitHookRefusals(await stagedMemoryPaths());
+      if (refused.length === 0) throw err;
+      return { committed: false, refused };
+    }
+    return null;
   });
-  if (!committed) return { committed: false };
+  if (staged) return staged;
   // The commits this write could have put on origin: the one just made, and its replay after a rebase.
   const candidates = [(await runGit(vaultPath(), ["rev-parse", "HEAD"])).trim()];
   const notes: string[] = [];
@@ -588,6 +611,50 @@ async function publishCommit(message: string): Promise<CommitResult> {
   const result: CommitResult = { committed: true };
   if (notes.length > 0) result.gateNote = notes.join("; ");
   return result;
+}
+
+// The memory files staged for the commit, vault-relative. Only these can be held back: a
+// refused marker or index means the batch as a whole is refused, as before.
+async function stagedMemoryPaths(): Promise<string[]> {
+  const listed = await runGit(vaultPath(), ["diff", "--cached", "--name-only"]);
+  const prefix = `${CAIRN_MEMORY_SUBDIR}/`;
+  return listed
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(prefix));
+}
+
+// Matches the rule id a hook prints, e.g. "rule: pii-email" or "RuleID=pii-email". The
+// output is redacted, so the id is the only part kept.
+const HOOK_RULE_PATTERN = /\b(?:rule[ _-]?id|rule)\s*[:=]\s*([A-Za-z0-9_.-]+)/i;
+
+// Runs the commit hook against the index as it stands. Resolves to the rule id when the
+// hook refuses, or null when it passes. A git without `hook run` is an error, not a refusal:
+// reading it as a refusal would hold every file.
+async function runCommitHook(): Promise<{ rule: string } | null> {
+  try {
+    await execFileAsync("git", ["hook", "run", "--ignore-missing", "pre-commit"], { cwd: vaultPath() });
+    return null;
+  } catch (err) {
+    const output = `${(err as { stdout?: string }).stdout ?? ""}\n${(err as { stderr?: string }).stderr ?? ""}`;
+    if (/is not a git command/.test(output)) throw err;
+    return { rule: HOOK_RULE_PATTERN.exec(output)?.[1] ?? "unknown" };
+  }
+}
+
+// Finds which staged files the commit hook refuses, by staging each one alone and running
+// the hook on it. Leaves every candidate unstaged, so the caller re-stages and commits again.
+async function findCommitHookRefusals(candidates: string[]): Promise<CommitRefusal[]> {
+  if (candidates.length === 0) return [];
+  await git(["reset", "-q", "--", ...candidates]);
+  const refusals: CommitRefusal[] = [];
+  for (const file of candidates) {
+    await git(["add", "--", file]);
+    const verdict = await runCommitHook();
+    await git(["reset", "-q", "--", file]);
+    if (verdict) refusals.push({ path: file, rule: verdict.rule });
+  }
+  return refusals;
 }
 
 // A push that lost the race to another writer: origin has commits this tree's base does not.
