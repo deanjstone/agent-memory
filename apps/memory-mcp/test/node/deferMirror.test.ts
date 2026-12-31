@@ -80,10 +80,20 @@ function fakeService(existing: Memory[] = []) {
   return { service, rows };
 }
 
-async function connect(service: MemoryService, mirrorWrites: Array<{ key: string; type: MemoryType }>): Promise<Client> {
+async function connect(
+  service: MemoryService,
+  mirrorWrites: Array<{ key: string; type: MemoryType }>,
+  extra: {
+    resolveLinkTargets?: () => Promise<{
+      fileNamed: (target: string) => boolean;
+      frontmatterNamed: (target: string) => Promise<boolean>;
+    }>;
+  } = {}
+): Promise<Client> {
   const server = createServer({
     memoryService: service,
     source: "source:test",
+    ...extra,
     mirror: {
       write: async (opts) => {
         mirrorWrites.push({ key: opts.key, type: opts.type });
@@ -111,7 +121,7 @@ describe("memory_remember defer_mirror", () => {
 
     const result = await client.callTool({
       name: "memory_remember",
-      arguments: { key: "fact/batched", type: "fact", content: "Bathed mirror write.", defer_mirror: true },
+      arguments: { key: "fact/batched", type: "fact", content: "Batched mirror write.", defer_mirror: true },
     });
 
     expect(result.isError).toBeFalsy();
@@ -136,14 +146,16 @@ describe("memory_remember defer_mirror", () => {
     expect(mirrorWrites).toEqual([{ key: "fact/immediate", type: "fact" }]);
   });
 
-  it("defers the mirror on an update as well", async () => {
+  it("mirrors an update synchronously even when defer_mirror is passed", async () => {
+    // The store keeps no previous body hash, so the reconciler would see the
+    // vault's old page as a hand edit and refuse the write as diverged.
     const { service, rows } = fakeService();
     const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
     const client = await connect(service, mirrorWrites);
 
     await client.callTool({
       name: "memory_remember",
-      arguments: { key: "fact/updated", type: "fact", content: "Version one.", defer_mirror: true },
+      arguments: { key: "fact/updated", type: "fact", content: "Version one." },
     });
     const result = await client.callTool({
       name: "memory_remember",
@@ -157,9 +169,60 @@ describe("memory_remember defer_mirror", () => {
     });
 
     expect(result.isError).toBeFalsy();
-    expect(statusOf(result)).toBe("deferred");
-    expect(mirrorWrites).toEqual([]);
+    expect(statusOf(result)).toBe("written");
+    expect(mirrorWrites).toEqual([
+      { key: "fact/updated", type: "fact" },
+      { key: "fact/updated", type: "fact" },
+    ]);
     expect(rows.get("fact/updated")?.content).toContain("Version two.");
+  });
+
+  it("mirrors synchronously when a description is supplied, because the store has no description column", async () => {
+    const { service } = fakeService();
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites);
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: {
+        key: "fact/described",
+        type: "fact",
+        content: "Body.",
+        description: "Described fact",
+        defer_mirror: true,
+      },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(statusOf(result)).toBe("written");
+    expect(mirrorWrites).toEqual([{ key: "fact/described", type: "fact" }]);
+  });
+
+  it("keeps a link to a not-yet-mirrored typed row when the write is deferred", async () => {
+    const earlier = row("fact/earlier", "fact", "Earlier deferred body.");
+    const { service, rows } = fakeService([earlier]);
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites, {
+      resolveLinkTargets: async () => ({
+        fileNamed: () => false,
+        frontmatterNamed: async () => false,
+      }),
+    });
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: {
+        key: "fact/later",
+        type: "fact",
+        content: "Later deferred body.",
+        related: ["fact/earlier"],
+        defer_mirror: true,
+      },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(statusOf(result)).toBe("deferred");
+    expect(rows.get("fact/later")?.content).toContain("[Earlier deferred body.](fact_earlier.md)");
   });
 
   it("defers the predecessor's mirror when a write supersedes it", async () => {
