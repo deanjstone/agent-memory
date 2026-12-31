@@ -32,6 +32,7 @@ import {
   RECONCILE_LOCK_WAIT_SECONDS,
 } from "../constants.js";
 import type { HeldCommit } from "./mirrorGate.js";
+import type { CommitRefusal, StagedDelete, StagedWrite } from "./contextMirror.js";
 import {
   clearHeldMirrorCommits,
   commitContextMirror,
@@ -160,6 +161,7 @@ const WRITE_REFUSALS: ReadonlySet<ReconcileConflict["reason"]> = new Set([
   "uncommitted",
   "dangling-link",
   "wikilink",
+  "commit-refused",
 ]);
 
 export interface ReconcileConflict {
@@ -182,7 +184,8 @@ export interface ReconcileConflict {
     | "diverged"
     | "uncommitted"
     | "dangling-link"
-    | "wikilink";
+    | "wikilink"
+    | "commit-refused";
   detail: string;
   seenAt: string;
 }
@@ -688,7 +691,9 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
         const failures: string[] = [];
         const conflicts: string[] = [];
         const diverged: string[] = [];
-        const stagedWrites = [];
+        const stagedWrites: StagedWrite[] = [];
+        // The store key each staged write or delete belongs to, so a commit refusal can hold its page back.
+        const stagedKeys = new Map<StagedWrite | StagedDelete, string>();
 
         // Read once, at the start of the batch, so a file this run protects cannot turn
         // dirty halfway through it. The live vault is the one being read: the writes below
@@ -709,7 +714,7 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
         // same batch is held out on its own instead of holding the whole commit
         // at the vault gate (memory-mcp#218).
         let deleted = 0;
-        const stagedDeletes = [];
+        const stagedDeletes: StagedDelete[] = [];
         const deletedPaths = new Set<string>();
         const vaultRoot = contextVaultPath();
         for (const tomb of tombstones) {
@@ -786,6 +791,7 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           settledKeys.add(tomb.key);
           delete mirroredBodyHashes[tomb.key];
           stagedDeletes.push(staged);
+          stagedKeys.set(staged, tomb.key);
         }
 
         // Skipped on a truncated listing: a link to a row past the cap would look dangling. The vault's
@@ -863,6 +869,7 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           settledKeys.add(row.key);
           if (staged.changed) written++;
           stagedWrites.push(staged);
+          stagedKeys.set(staged, row.key);
         }
 
         // A quiet run must neither commit nor touch the marker. Committing every
@@ -871,33 +878,86 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
         // what stopped kb-sync merging (argus#429). A run whose only change
         // is bookkeeping counts as quiet too, until markerMustBeRecorded says
         // otherwise (argus#772).
-        const next = nextState(newConflicts);
-        const bookkeepingOnly = written === 0 && deleted === 0;
-        // Archived full pages this run removes (179): a write that drops its archive,
-        // and a delete that takes its archive with it. Named in the subject so a
-        // removal of the only full copy is visible in the log.
-        const archiveRemovals =
-          stagedWrites.filter((staged) => staged.archive?.expected === null).length +
-          stagedDeletes.filter((staged) => staged.archivePath !== undefined).length;
-        let commit: { committed: boolean; warning?: string } = { committed: false };
-        if (!bookkeepingOnly || markerMustBeRecorded(state, next, rescanAll, now().getTime())) {
-          // Saved BEFORE the commit, inside the lock, so the marker is staged by
-          // the same `git add` and lands in the same commit. ADR-006 makes it a
-          // tracked file precisely so the reindex and CI can read it.
-          await saveState(next);
-          commit = await commitContextMirror(
-            `memory: reconcile ${written} write(s), ${deleted} deletion(s), ${archiveRemovals} archive removal(s) from the store` +
-              ` via the store→files reconciler` +
-              // Only the marker changes, and no context workflow has anything
-              // to check in it: Supabase sync is path-filtered to the memory directories and
-              // the lint already skips reconciler pushes (context#266). Without
-              // this each one still creates a skipped run (argus#772).
-              (bookkeepingOnly ? " [skip ci]" : "") +
-              // The store has no reason column (context#214), so a Worker
-              // update's why cannot survive the trip. Say so rather than omit it.
-              (written > 0 ? "\n\nreason: (not supplied — Worker write)" : "")
-          );
-        }
+        // The vault's commit hook can refuse one staged page. That page is held out of
+        // the commit, its key goes to the marker as a refusal, and the rest of the batch
+        // is committed, so one bad page cannot block every other write (agent-memory#45).
+        const vaultRelative = (filePath: string): string => path.relative(vaultRoot, filePath).split(path.sep).join("/");
+        const pathsOfStaged = (staged: StagedWrite | StagedDelete): string[] => {
+          const archivePath = "existed" in staged ? staged.archivePath : staged.archive?.filePath;
+          return [staged.filePath, archivePath].filter((filePath): filePath is string => filePath !== undefined).map(vaultRelative);
+        };
+        const takeStagedFor = <T extends StagedWrite | StagedDelete>(list: T[], key: string): T[] => {
+          const taken: T[] = [];
+          for (let index = list.length - 1; index >= 0; index -= 1) {
+            if (stagedKeys.get(list[index]) === key) taken.push(...list.splice(index, 1));
+          }
+          return taken;
+        };
+        const holdRefusedPage = (refusal: CommitRefusal, held: StagedWrite | StagedDelete, holdBack: Set<string>): void => {
+          const key = stagedKeys.get(held) ?? refusal.path;
+          for (const taken of takeStagedFor(stagedWrites, key)) {
+            for (const heldPath of pathsOfStaged(taken)) holdBack.add(heldPath);
+            if (taken.changed) written -= 1;
+          }
+          for (const taken of takeStagedFor(stagedDeletes, key)) {
+            for (const heldPath of pathsOfStaged(taken)) holdBack.add(heldPath);
+            if (taken.existed) deleted -= 1;
+          }
+          settledKeys.delete(key);
+          if (key in state.mirroredBodyHashes) mirroredBodyHashes[key] = state.mirroredBodyHashes[key];
+          else delete mirroredBodyHashes[key];
+          newConflicts.push({
+            key,
+            reason: "commit-refused",
+            detail:
+              `${refusal.path} was refused by the vault's commit hook (rule ${refusal.rule}), so it was held out ` +
+              `of this commit and the other pages were committed. Retried every run; the hook's matched text is not recorded.`,
+            seenAt: nowIso,
+          });
+        };
+        const commitBatch = async (): Promise<{ committed: boolean; warning?: string }> => {
+          const holdBack = new Set<string>();
+          for (;;) {
+            const next = nextState(newConflicts);
+            const bookkeepingOnly = written === 0 && deleted === 0;
+            // Archived full pages this run removes (179): a write that drops its archive,
+            // and a delete that takes its archive with it. Named in the subject so a
+            // removal of the only full copy is visible in the log.
+            const archiveRemovals =
+              stagedWrites.filter((staged) => staged.archive?.expected === null).length +
+              stagedDeletes.filter((staged) => staged.archivePath !== undefined).length;
+            if (bookkeepingOnly && !markerMustBeRecorded(state, next, rescanAll, now().getTime())) {
+              return { committed: false };
+            }
+            // Saved BEFORE the commit, inside the lock, so the marker is staged by
+            // the same `git add` and lands in the same commit. ADR-006 makes it a
+            // tracked file precisely so the reindex and CI can read it. Saved again
+            // on every retry, so a held page is not marked as mirrored.
+            await saveState(next);
+            const result = await commitContextMirror(
+              `memory: reconcile ${written} write(s), ${deleted} deletion(s), ${archiveRemovals} archive removal(s) from the store` +
+                ` via the store→files reconciler` +
+                // Only the marker changes, and no context workflow has anything
+                // to check in it: Supabase sync is path-filtered to the memory directories and
+                // the lint already skips reconciler pushes (context#266). Without
+                // this each one still creates a skipped run (argus#772).
+                (bookkeepingOnly ? " [skip ci]" : "") +
+                // The store has no reason column (context#214), so a Worker
+                // update's why cannot survive the trip. Say so rather than omit it.
+                (written > 0 ? "\n\nreason: (not supplied — Worker write)" : ""),
+              { holdBack }
+            );
+            if (!result.refused || result.refused.length === 0) return result;
+            for (const refusal of result.refused) {
+              const held = [...stagedWrites, ...stagedDeletes].find((staged) => pathsOfStaged(staged).includes(refusal.path));
+              if (held === undefined) {
+                throw new Error(`the vault's commit hook refused ${refusal.path}, which this run did not stage as a memory page`);
+              }
+              holdRefusedPage(refusal, held, holdBack);
+            }
+          }
+        };
+        const commit = await commitBatch();
 
         // Verify after the commit, not before: a concurrent writer (another
         // session, a manual edit, a Syncthing sync) can leave the commit a silent
@@ -928,6 +988,13 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
         ? `store listing truncated at ${storeLimit} rows — the remainder mirrors on the next run`
         : undefined;
 
+      const commitRefusals = newConflicts.filter((c) => c.reason === "commit-refused");
+      const commitRefusalWarning =
+        commitRefusals.length > 0
+          ? `${commitRefusals.length} page(s) refused by the vault's commit hook and held out of the commit ` +
+            `(${commitRefusals.map((c) => c.key).join(", ")}) — the other pages were committed; each is in the ` +
+            `heartbeat's refusals with its rule and retried every run`
+          : undefined;
       const danglingRefusals = newConflicts.filter((c) => c.reason === "dangling-link" || c.reason === "wikilink");
       const danglingWarning =
         danglingRefusals.length > 0
@@ -964,7 +1031,7 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           : undefined;
 
       const warning =
-        [result.warning, conflictWarning, divergedWarning, danglingWarning, refusalWarning, claimedWarning, truncationWarning]
+        [result.warning, conflictWarning, divergedWarning, commitRefusalWarning, danglingWarning, refusalWarning, claimedWarning, truncationWarning]
           .filter(Boolean)
           .join("; ") ||
         undefined;
