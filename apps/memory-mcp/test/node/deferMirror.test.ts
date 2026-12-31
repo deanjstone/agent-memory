@@ -1,0 +1,202 @@
+// agent-memory#31: a caller that writes many memories in one run (vault-maintain's
+// extraction step) can defer each call's own vault mirror commit and let the
+// store→files reconciler mirror the whole batch in one commit. The store row is
+// still written on the call, so nothing is lost if the reconciler run never comes.
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../../src/server.js";
+import type { Memory, MemoryLifecycle, MemoryService, MemoryType, SearchResult } from "../../src/types.js";
+
+function row(key: string, type: MemoryType | null, content = `Title for ${key}\n\nBody.`): Memory {
+  return {
+    id: `id-${key}`,
+    key,
+    content,
+    tags: [],
+    type,
+    created_at: "2026-12-04T00:00:00.000Z",
+    updated_at: "2026-12-04T00:00:00.000Z",
+    content_hash: null,
+    applies_to: null,
+    topics: null,
+  };
+}
+
+function fakeService(existing: Memory[] = []) {
+  const rows = new Map(existing.map((m) => [m.key, m]));
+  const service: MemoryService = {
+    async stampSourceIfUnchanged() {
+      return null;
+    },
+    async repointMemoryContentIfUnchanged() {
+      return null;
+    },
+    async upsertMemory(
+      key: string,
+      content: string,
+      tags: string[],
+      type?: MemoryType,
+      appliesTo?: string[],
+      topics?: string[],
+      lifecycle?: MemoryLifecycle
+    ) {
+      const stored: Memory = {
+        ...row(key.toLowerCase(), type ?? null, content),
+        tags,
+        applies_to: appliesTo ?? null,
+        topics: topics ?? null,
+      };
+      if (lifecycle?.status !== undefined) stored.status = lifecycle.status;
+      if (lifecycle?.stale_after !== undefined) stored.stale_after = lifecycle.stale_after;
+      if (lifecycle?.superseded_by !== undefined) stored.superseded_by = lifecycle.superseded_by;
+      if (lifecycle?.superseded_at !== undefined) stored.superseded_at = lifecycle.superseded_at;
+      rows.set(stored.key, stored);
+      return stored;
+    },
+    async getMemoryByKey(key: string) {
+      return rows.get(key.toLowerCase()) ?? null;
+    },
+    async getAllMemories(): Promise<Memory[]> {
+      return [...rows.values()];
+    },
+    async searchMemories(): Promise<SearchResult[]> {
+      return [];
+    },
+    async listMemories(): Promise<Memory[]> {
+      return [...rows.values()];
+    },
+    async deleteMemory() {
+      return null;
+    },
+    async logRecallEvents() {},
+    async queryRecallEvents() {
+      return [];
+    },
+    async getTombstonedMemories() {
+      return [];
+    },
+  };
+  return { service, rows };
+}
+
+async function connect(service: MemoryService, mirrorWrites: Array<{ key: string; type: MemoryType }>): Promise<Client> {
+  const server = createServer({
+    memoryService: service,
+    source: "source:test",
+    mirror: {
+      write: async (opts) => {
+        mirrorWrites.push({ key: opts.key, type: opts.type });
+        return { ok: true };
+      },
+      delete: async () => ({ ok: true }),
+    },
+  });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(clientTransport);
+  return client;
+}
+
+const statusOf = (result: Awaited<ReturnType<Client["callTool"]>>) =>
+  (result.structuredContent as { mirror_status?: string } | undefined)?.mirror_status;
+const textOf = (result: Awaited<ReturnType<Client["callTool"]>>) => (result.content as Array<{ text: string }>)[0].text;
+
+describe("memory_remember defer_mirror", () => {
+  it("stores the typed row, skips the per-call mirror write, and reports mirror_status deferred", async () => {
+    const { service, rows } = fakeService();
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites);
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: { key: "fact/batched", type: "fact", content: "Bathed mirror write.", defer_mirror: true },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(mirrorWrites).toEqual([]);
+    expect(statusOf(result)).toBe("deferred");
+    expect(textOf(result)).toContain("deferred to the reconciler");
+    expect(rows.get("fact/batched")?.type).toBe("fact");
+  });
+
+  it("still mirrors synchronously by default", async () => {
+    const { service } = fakeService();
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites);
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: { key: "fact/immediate", type: "fact", content: "Immediate mirror write." },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(statusOf(result)).toBe("written");
+    expect(mirrorWrites).toEqual([{ key: "fact/immediate", type: "fact" }]);
+  });
+
+  it("defers the mirror on an update as well", async () => {
+    const { service, rows } = fakeService();
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites);
+
+    await client.callTool({
+      name: "memory_remember",
+      arguments: { key: "fact/updated", type: "fact", content: "Version one.", defer_mirror: true },
+    });
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: {
+        key: "fact/updated",
+        type: "fact",
+        content: "Version two.",
+        reason: "wording",
+        defer_mirror: true,
+      },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(statusOf(result)).toBe("deferred");
+    expect(mirrorWrites).toEqual([]);
+    expect(rows.get("fact/updated")?.content).toContain("Version two.");
+  });
+
+  it("defers the predecessor's mirror when a write supersedes it", async () => {
+    const old = row("fact/old", "fact", "Old body.");
+    const { service, rows } = fakeService([old]);
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites);
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: {
+        key: "fact/new",
+        type: "fact",
+        content: "New body.",
+        replaces: ["fact/old"],
+        defer_mirror: true,
+      },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(mirrorWrites).toEqual([]);
+    expect(rows.get("fact/new")?.type).toBe("fact");
+    expect(rows.get("fact/old")?.status).toBe("superseded");
+  });
+
+  it("does not report deferred when no type was given (nothing to mirror)", async () => {
+    const { service } = fakeService();
+    const mirrorWrites: Array<{ key: string; type: MemoryType }> = [];
+    const client = await connect(service, mirrorWrites);
+
+    const result = await client.callTool({
+      name: "memory_remember",
+      arguments: { key: "untyped/note", content: "Untyped.", defer_mirror: true },
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(statusOf(result)).toBeUndefined();
+    expect(mirrorWrites).toEqual([]);
+  });
+});
