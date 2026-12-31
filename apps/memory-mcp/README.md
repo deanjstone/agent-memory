@@ -735,7 +735,7 @@ only secret a workflow reads is `GITHUB_TOKEN` (`test/node/directDeploy.test.ts`
 [docs/direct-deploy.md](docs/direct-deploy.md). The repository secret `BWS_ACCESS_TOKEN` is no longer read; see
 that doc's owner steps before deleting it. See [Secrets](#secrets) for the keys.
 
-The Worker and release jobs run on a self-hosted deploy runner (`[self-hosted, homelab, deploy]`). The install jobs run on the host deploy runner for their environment (`[self-hosted, homelab, deploy]` and `[self-hosted, wsl2-deploy]`). They never read `CI_RUNS_ON`; the CI check runs on GitHub-hosted by default.
+The Worker and release jobs run on a self-hosted deploy runner (`[self-hosted, homelab, deploy]`). The install jobs run on the host deploy runner for their environment (`[self-hosted, homelab, deploy]` and the WSL2 host's runner). The WSL2 runner is chosen by the repo variable `DEPLOY_HOST`: unset or `wsl2` gives `[self-hosted, wsl2-deploy]`, `laptop` gives `[self-hosted, laptop-deploy]`. Setting the variable and registering the laptop runner are owner steps. They never read `CI_RUNS_ON`; the CI check runs on GitHub-hosted by default.
 
 **Roll back** with a revert on `main` plus a promotion, or the hub rollback card at an earlier `deploy`
 SHA. Never force-push `deploy`. The full rollback path is in [docs/direct-deploy.md](docs/direct-deploy.md#rollback).
