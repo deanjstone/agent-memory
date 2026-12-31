@@ -581,7 +581,7 @@ function gitErrorText(err: unknown): string {
 async function publishCommit(message: string, holdBack: ReadonlySet<string>): Promise<CommitResult> {
   const staged = await phase("commit", async (): Promise<CommitResult | null> => {
     await git(["add", "-A"]);
-    if (holdBack.size > 0) await git(["reset", "-q", "--", ...holdBack]);
+    await restoreHeldPaths(holdBack);
     if (!(await hasStagedChanges())) return { committed: false };
     try {
       await git(["commit", "-q", "-m", message]);
@@ -613,15 +613,27 @@ async function publishCommit(message: string, holdBack: ReadonlySet<string>): Pr
   return result;
 }
 
-// The memory files staged for the commit, vault-relative. Only these can be held back: a
-// refused marker or index means the batch as a whole is refused, as before.
+// The memory files staged for the commit, vault-relative: the pages and their archives. Only these
+// can be held back: a refused marker or index means the batch as a whole is refused, as before.
 async function stagedMemoryPaths(): Promise<string[]> {
   const listed = await runGit(vaultPath(), ["diff", "--cached", "--name-only"]);
-  const prefix = `${CAIRN_MEMORY_SUBDIR}/`;
+  const prefixes = [`${CAIRN_MEMORY_SUBDIR}/`, `${CAIRN_ARCHIVE_MEMORY_SUBDIR}/`];
   return listed
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.startsWith(prefix));
+    .filter((line) => prefixes.some((prefix) => line.startsWith(prefix)));
+}
+
+// A held path must leave the scratch tree exactly as HEAD has it. A modified or new file left
+// there dirties the tree, so the rebase after a lost push race refuses to run, and the vault's
+// repair would commit it anyway.
+async function restoreHeldPaths(paths: ReadonlySet<string>): Promise<void> {
+  for (const relative of paths) {
+    await git(["reset", "-q", "--", relative]);
+    const inHead = (await runGit(vaultPath(), ["ls-tree", "--name-only", "HEAD", "--", relative])).trim() !== "";
+    if (inHead) await git(["checkout", "-q", "HEAD", "--", relative]);
+    else await rm(path.join(vaultPath(), relative), { force: true });
+  }
 }
 
 // Matches the rule id a hook prints, e.g. "rule: pii-email" or "RuleID=pii-email". The
@@ -633,20 +645,27 @@ const HOOK_RULE_PATTERN = /\b(?:rule[ _-]?id|rule)\s*[:=]\s*([A-Za-z0-9_.-]+)/i;
 // reading it as a refusal would hold every file.
 async function runCommitHook(): Promise<{ rule: string } | null> {
   try {
-    await execFileAsync("git", ["hook", "run", "--ignore-missing", "pre-commit"], { cwd: vaultPath() });
+    await execFileAsync("git", ["hook", "run", "--ignore-missing", "pre-commit"], {
+      cwd: vaultPath(),
+      timeout: GIT_LOCAL_TIMEOUT_MS,
+    });
     return null;
   } catch (err) {
     const output = `${(err as { stdout?: string }).stdout ?? ""}\n${(err as { stderr?: string }).stderr ?? ""}`;
-    if (/is not a git command/.test(output)) throw err;
+    // A refusal exits with a status. A timeout, a signal or a git without `hook run` does not,
+    // and reading any of those as a refusal would hold every file.
+    if (typeof (err as { code?: unknown }).code !== "number" || /is not a git command/.test(output)) throw err;
     return { rule: HOOK_RULE_PATTERN.exec(output)?.[1] ?? "unknown" };
   }
 }
 
 // Finds which staged files the commit hook refuses, by staging each one alone and running
 // the hook on it. Leaves every candidate unstaged, so the caller re-stages and commits again.
+// A hook that refuses with nothing staged is broken, not refusing a page: no file is blamed.
 async function findCommitHookRefusals(candidates: string[]): Promise<CommitRefusal[]> {
   if (candidates.length === 0) return [];
   await git(["reset", "-q", "--", ...candidates]);
+  if ((await runCommitHook()) !== null) return [];
   const refusals: CommitRefusal[] = [];
   for (const file of candidates) {
     await git(["add", "--", file]);

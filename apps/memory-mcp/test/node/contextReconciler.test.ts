@@ -977,6 +977,25 @@ describe("contextReconciler", () => {
       expect(state.conflicts.map((conflict) => conflict.key)).toContain("leaky/two");
     });
 
+    it("holds a page that links to the held page too, so main never carries a link to nothing", async () => {
+      const store = new FakeStore([
+        { key: "worker/target", type: "pattern", content: leakyBody, updated_at: "2026-12-04T01:00:00.000Z" },
+        { key: "worker/linker", type: "pattern", content: "Relates to [Target](pattern_target.md).", updated_at: "2026-12-04T01:00:00.000Z" },
+        { key: "worker/clean", type: "pattern", content: "Plain body.", updated_at: "2026-12-04T01:00:00.000Z" },
+      ]);
+
+      const result = await reconcileContextMirror({ service: store });
+
+      expect(result.ok).toBe(true);
+      const files = await remoteMemoryFiles();
+      expect(files).toContain(path.posix.join("MEMORY", "pattern_clean.md"));
+      expect(files).not.toContain(path.posix.join("MEMORY", "pattern_target.md"));
+      expect(files).not.toContain(path.posix.join("MEMORY", "pattern_linker.md"));
+      const heartbeat = JSON.parse(await readFile(heartbeatFile, "utf8")) as { refusals: { key: string; reason: string }[] };
+      expect(heartbeat.refusals.find((entry) => entry.key === "worker/target")?.reason).toBe("commit-refused");
+      expect(heartbeat.refusals.find((entry) => entry.key === "worker/linker")?.reason).toBe("dangling-link");
+    });
+
     it("retries the held page on later runs, and writes it once the hook passes", async () => {
       const store = new FakeStore([
         { key: "clean/one", type: "pattern", content: "clean body one" },

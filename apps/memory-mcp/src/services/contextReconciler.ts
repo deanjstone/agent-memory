@@ -185,7 +185,8 @@ export interface ReconcileConflict {
     | "uncommitted"
     | "dangling-link"
     | "wikilink"
-    | "commit-refused";
+    | "commit-refused"
+    | "commit-refused-delete";
   detail: string;
   seenAt: string;
 }
@@ -674,7 +675,14 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           // Every key this run reconciled, which is what the files→store reindex
           // consults before absence-deleting a row (ADR-006). A key it has never
           // seen is a row that may simply be awaiting its first run.
-          reconciledKeys: [...new Set([...state.reconciledKeys, ...changed.map((r) => r.key)])],
+          // A new page the commit hook held was never written, so it is not marked reconciled: the
+          // reindex would otherwise read its missing file as a deletion and drop the row.
+          reconciledKeys: [
+            ...new Set([
+              ...state.reconciledKeys,
+              ...changed.filter((r) => !refusals.some((n) => n.key === r.key && n.reason.startsWith("commit-refused"))).map((r) => r.key),
+            ]),
+          ],
           conflicts: [...carried, ...repeated],
           // Sorted, so the marker's bytes depend on its contents alone.
           mirroredBodyHashes: Object.fromEntries(
@@ -893,8 +901,9 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           }
           return taken;
         };
-        const holdRefusedPage = (refusal: CommitRefusal, held: StagedWrite | StagedDelete, holdBack: Set<string>): void => {
-          const key = stagedKeys.get(held) ?? refusal.path;
+        // Takes a key's staged writes and deletes out of this batch, records it as a conflict,
+        // and puts its paths in holdBack so the next commit attempt keeps them out.
+        const holdStagedKey = (key: string, conflict: Pick<ReconcileConflict, "reason" | "detail">, holdBack: Set<string>): void => {
           for (const taken of takeStagedFor(stagedWrites, key)) {
             for (const heldPath of pathsOfStaged(taken)) holdBack.add(heldPath);
             if (taken.changed) written -= 1;
@@ -906,14 +915,26 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
           settledKeys.delete(key);
           if (key in state.mirroredBodyHashes) mirroredBodyHashes[key] = state.mirroredBodyHashes[key];
           else delete mirroredBodyHashes[key];
-          newConflicts.push({
-            key,
-            reason: "commit-refused",
-            detail:
-              `${refusal.path} was refused by the vault's commit hook (rule ${refusal.rule}), so it was held out ` +
-              `of this commit and the other pages were committed. Retried every run; the hook's matched text is not recorded.`,
-            seenAt: nowIso,
-          });
+          newConflicts.push({ key, reason: conflict.reason, detail: conflict.detail, seenAt: nowIso });
+        };
+        // A page that links to a held page would reach main with a link to nothing, and the vault
+        // lint then turns red for every writer. Such pages are held too, until none staged links to a held page.
+        const holdPagesLinkingToHeld = async (holdBack: Set<string>): Promise<void> => {
+          for (;;) {
+            const stagedKeysNow = new Set(stagedWrites.map((staged) => stagedKeys.get(staged)));
+            const stillStaged = changed.filter((row) => stagedKeysNow.has(row.key));
+            if (stillStaged.length === 0) return;
+            const heldAsDeleted = new Set([...deletedPaths, ...[...holdBack].map((heldPath) => heldPath.toLowerCase())]);
+            const dangling = await danglingPages(stillStaged, heldAsDeleted);
+            let heldAny = false;
+            for (const [key, links] of dangling) {
+              const row = stillStaged.find((candidate) => candidate.key === key);
+              if (row === undefined) continue;
+              holdStagedKey(key, { reason: links.reason, detail: linkProblemDetail(row, links) }, holdBack);
+              heldAny = true;
+            }
+            if (!heldAny) return;
+          }
         };
         const commitBatch = async (): Promise<{ committed: boolean; warning?: string }> => {
           const holdBack = new Set<string>();
@@ -950,11 +971,23 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
             if (!result.refused || result.refused.length === 0) return result;
             for (const refusal of result.refused) {
               const held = [...stagedWrites, ...stagedDeletes].find((staged) => pathsOfStaged(staged).includes(refusal.path));
-              if (held === undefined) {
+              const key = held === undefined ? undefined : stagedKeys.get(held);
+              if (held === undefined || key === undefined) {
                 throw new Error(`the vault's commit hook refused ${refusal.path}, which this run did not stage as a memory page`);
               }
-              holdRefusedPage(refusal, held, holdBack);
+              // A held deletion is re-judged from its tombstone each run; a held write is a retry-set row.
+              holdStagedKey(
+                key,
+                {
+                  reason: "existed" in held ? "commit-refused-delete" : "commit-refused",
+                  detail:
+                    `${refusal.path} was refused by the vault's commit hook (rule ${refusal.rule}), so it was held out ` +
+                    `of this commit and the other pages were committed. Retried every run; the hook's matched text is not recorded.`,
+                },
+                holdBack
+              );
             }
+            await holdPagesLinkingToHeld(holdBack);
           }
         };
         const commit = await commitBatch();
@@ -988,7 +1021,7 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
         ? `store listing truncated at ${storeLimit} rows — the remainder mirrors on the next run`
         : undefined;
 
-      const commitRefusals = newConflicts.filter((c) => c.reason === "commit-refused");
+      const commitRefusals = newConflicts.filter((c) => c.reason.startsWith("commit-refused"));
       const commitRefusalWarning =
         commitRefusals.length > 0
           ? `${commitRefusals.length} page(s) refused by the vault's commit hook and held out of the commit ` +
