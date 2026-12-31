@@ -134,6 +134,10 @@ export interface RegisterMemoryToolsOptions {
   // What the vault holds, so a related link is written only to a page that is
   // there (memory-mcp#183). Stdio only, like resolveSourcePages.
   resolveLinkTargets?: () => Promise<VaultLinkTargets>;
+  // Keys this server process deferred to the reconciler (agent-memory#31), so a
+  // later deferred write can link to a page that is on its way. Created per
+  // server in src/server.ts.
+  deferredMirrorKeys?: Set<string>;
 }
 
 // structuredContent requires an index signature — cast at return sites
@@ -331,6 +335,7 @@ function failedForget(key: string, reason: string) {
 
 export function registerMemoryTools(server: McpServer, options: RegisterMemoryToolsOptions): void {
   const { service, mirror, source } = options;
+  const deferredMirrorKeys = options.deferredMirrorKeys ?? new Set<string>();
   const { upsertMemory, getMemoryByKey, searchMemories, listMemories, deleteMemory, getAllMemories } = service;
 
   // memory-mcp#20. Fire and forget: a recall must not wait on, or fail because of, the log.
@@ -366,7 +371,7 @@ Args:
   - applies_to (string[]?): Scopes this memory is relevant to — broad domains (${APPLIES_TO_BROAD_DOMAINS.join(", ")}) and/or repo names ("argus", "notes"), max ${MAX_APPLIES_TO_SCOPES}. Lowercase; rejected if it is neither a listed domain nor shaped like a repo name. Omit entirely to leave it unset — an empty list is rejected. Written to the mirror file's frontmatter when type is set.
   - related (string[]?): Explicit related memory keys or mirror names (max ${MAX_RELATED_MEMORIES}). Merged with search-index suggestions; only links that resolve are written, and on stdio only those whose page is in the vault.
   - related_exact (boolean?): With related, write exactly those links and no search-index suggestions (memory-mcp#154).
-  - defer_mirror (boolean?): With type, on a NEW key and without description, store the row and skip this call's own vault mirror commit (agent-memory#31). The store→files reconciler mirrors it on its next run, so a caller writing many memories can queue them and have one batched commit instead of one commit per memory. Updates and writes that supply description still mirror synchronously, because the store keeps neither the previous body hash nor a description column. Without type there is no mirror to defer and the flag has no effect.
+  - defer_mirror (boolean?): With type, on a NEW key that has no vault page yet, store the row and skip this call's own vault mirror commit (agent-memory#31). The store→files reconciler mirrors it on its next run, so a caller writing many memories can queue them and have one batched commit instead of one commit per memory. Updates, replaces, and writes that supply description, reason or a key with an existing vault page still mirror synchronously, because the store keeps neither the previous body hash nor description/reason columns. Without type there is no mirror to defer and the flag has no effect.
   - links_only (boolean?): Change only the managed ## Links section of an existing memory (memory-mcp#154). The body, type, tags, topic and scopes are read from the stored row and kept; status and stale_after are kept; related is written exactly as given (omit it for "Related: none"); session and source are kept unless session_id or source_issue is passed. Requires reason. Refused when the key does not exist.
   - session_id (string?): Source session id. Filled automatically from the server's session id when available (CLAUDE_CODE_SESSION_ID on stdio, X-Session-Id or Mcp-Session-Id header on remote /mcp); pass here to override or when calling remotely without headers. Recorded as unknown when unavailable.
   - source_issue (string?): Source GitHub issue or PR URL ("https://github.com/owner/repo/issues/123" or ".../pull/42") or shorthand ("owner/repo#123"). Links to the mirrored ISSUES/ page when closed and mirrored, or keeps the GitHub URL until then. Recorded as unknown when unavailable.
@@ -375,7 +380,7 @@ Preferences: a \`preference\` stored with \`applies_to\` is a standing rule that
 
 A new \`preference\` is refused when same-topic preferences already exist (they share a \`topic\`, or are a close semantic match), until \`replaces\` says what it supersedes: \`replaces: ["<memory key>", ...]\` (each must name an existing memory; the old row is marked \`superseded\` and points to the new key) or \`replaces: "none"\`. The refusal lists each candidate's name and description. With no candidates, \`replaces\` is optional. Updates to an existing preference, and other types, are unaffected.
 
-Returns: Confirmation with the stored memory's id and updated_at timestamp, plus mirror_status when type is set (and mirror_error, the reason, when it is "failed"). When the mirror page would be over the vault's 5 KB cap, the store keeps the full body, the mirror holds a summary and the full page is archived under ARCHIVE/memory/; the confirmation says so. With defer_mirror on a new typed key (no description) the status is "deferred": the row is stored and the reconciler mirrors it in its next batched commit. Updates and description-bearing writes still mirror synchronously.`,
+Returns: Confirmation with the stored memory's id and updated_at timestamp, plus mirror_status when type is set (and mirror_error, the reason, when it is "failed"). When the mirror page would be over the vault's 5 KB cap, the store keeps the full body, the mirror holds a summary and the full page is archived under ARCHIVE/memory/; the confirmation says so. With defer_mirror on a new typed key with no vault page, description, reason or replaces the status is "deferred": the row is stored and the reconciler mirrors it in its next batched commit. Other writes still mirror synchronously.`,
       inputSchema: z.object({
         key: z.string().min(1).max(MAX_KEY_LENGTH).describe("Unique memory key (case-insensitive)"),
         content: z.string().min(1).max(MAX_CONTENT_LENGTH).optional().describe("Memory content; omit with links_only"),
@@ -390,7 +395,7 @@ Returns: Confirmation with the stored memory's id and updated_at timestamp, plus
         replaces: replacesSchema.optional().describe(`Existing memory keys this write supersedes (max ${MAX_REPLACES}), or "none". Required when same-topic preferences exist.`),
         related: relatedMemoriesSchema.optional().describe(`Related memory keys or mirror names (max ${MAX_RELATED_MEMORIES}); merged with search suggestions, resolved links only.`),
         related_exact: z.boolean().optional().describe("With related: write exactly those links, no search suggestions."),
-        defer_mirror: z.boolean().optional().describe("With type, on a new key without description: store the row and let the reconciler mirror it in a batched commit instead of committing now."),
+        defer_mirror: z.boolean().optional().describe("With type, on a new key with no vault page, description, reason or replaces: store the row and let the reconciler mirror it in a batched commit instead of committing now."),
         links_only: z.boolean().optional().describe("Change only the ## Links section of an existing memory; body, type, tags, topic, scopes and lifecycle are kept. Requires reason."),
         session_id: sessionIdSchema.optional().describe("Source session id; defaults to the server's session id (stdio env or remote X-Session-Id/Mcp-Session-Id header), else unknown."),
         source_issue: sourceIssueSchema.optional().describe('Source GitHub issue or PR URL ("https://github.com/owner/repo/issues/123") or shorthand ("owner/repo#123").'),
@@ -452,12 +457,13 @@ Returns: Confirmation with the stored memory's id and updated_at timestamp, plus
       // deferred update would be stuck until a human resolved it. Nor can a
       // supplied description survive the store round trip: the reconciler
       // derives it from the body's first line. Those writes mirror now.
-      const deferringMirror =
+      let deferringMirror =
         defer_mirror === true &&
         type !== undefined &&
         mirror !== undefined &&
         existing === null &&
-        description === undefined;
+        description === undefined &&
+        trimmedReason === undefined;
       if (!trimmedReason && existing) {
         return {
           isError: true,
@@ -521,6 +527,27 @@ Returns: Confirmation with the stored memory's id and updated_at timestamp, plus
         if (problems.length) {
           return refusal(`\`replaces\` names ${problems.join("; ")}. Name existing memories${isNewPreference ? " preferences" : ""} only. Nothing was written.`);
         }
+      }
+      if (deferringMirror && type !== undefined) {
+        // A store key that is new to the store can still have a vault page (a
+        // Worker-side forget not yet mirrored, or a hand-made page). The
+        // reconciler would refuse to overwrite it as diverged, so mirror now.
+        if (replacedKeys.length > 0) {
+          deferringMirror = false;
+        }
+        if (options.resolveLinkTargets) {
+          try {
+            const vault = await options.resolveLinkTargets();
+            const fileName = mirrorFileNameFor(type, key);
+            if (vault.fileNamed(fileName) || (await vault.frontmatterNamed(fileName.replace(/\.md$/, "")))) {
+              deferringMirror = false;
+            }
+          } catch (err) {
+            console.error("Vault link target check failed; mirroring synchronously:", err);
+            deferringMirror = false;
+          }
+        }
+        if (deferringMirror) deferredMirrorKeys.add(normalizedKey);
       }
       let preferenceSemanticHits: Awaited<ReturnType<typeof searchMemories>> | null = null;
       if (isNewPreference && replaces === undefined) {
@@ -636,13 +663,14 @@ Returns: Confirmation with the stored memory's id and updated_at timestamp, plus
           allForLinks.filter((row) => wanted.has(row.key)),
           options.resolveLinkTargets
         );
-        // A deferred write's page lands on the reconciler's next run, so a
-        // typed live row without a page yet is still a valid link target.
-        // The reconciler's dangling-link check holds the page if the target
-        // never arrives, so the link is not lost.
+        // A row this server already deferred lands on the reconciler's next
+        // run, so its page is coming and a link to it is kept. Only keys
+        // deferred in this process qualify: an old page-less row is not.
+        // The reconciler's dangling-link check still holds the page if the
+        // deferred target is refused, and retries it until the target lands.
         if (deferringMirror) {
           for (const row of allForLinks) {
-            if (row.type) missing.delete(row.key);
+            if (row.type && deferredMirrorKeys.has(row.key)) missing.delete(row.key);
           }
         }
         hasPage = (target) => !missing.has(target.key);
@@ -738,7 +766,7 @@ Returns: Confirmation with the stored memory's id and updated_at timestamp, plus
           predecessor.topics ?? undefined,
           { status: "superseded", superseded_by: m.key, superseded_at: supersededAt }
         );
-        if (superseded.type && mirror && !deferringMirror) {
+        if (superseded.type && mirror) {
           const result = await mirror.write({
             type: superseded.type,
             key: superseded.key,

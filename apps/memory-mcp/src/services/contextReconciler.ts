@@ -484,6 +484,13 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
     const published = await withPublishedVault(async (): Promise<ReconcileResult> => {
       const { state, rescanAll } = await loadState();
       const rows = await service.getAllMemories(storeLimit);
+      // Cursor from the listing as read, before any stamping or pending-link
+      // upgrade mutates a row's updated_at: a row written between the listing
+      // and such an update must not fall behind the new cursor (agent-memory#31).
+      const listedMaxUpdatedAt = rows.reduce<number | null>((acc, r) => {
+        const ms = updatedAtMs(r);
+        return acc === null || ms > acc ? ms : acc;
+      }, null);
 
       // A listing at or above the cap might be a prefix of a larger set, so the
       // rows past the cap would look forgotten. Writes stay safe (they are
@@ -634,12 +641,8 @@ async function runReconcile(opts: ReconcileOptions): Promise<ReconcileResult> {
       const claimedNotes: string[] = [];
       const mirroredBodyHashes: Record<string, string> = { ...state.mirroredBodyHashes };
 
-      const maxUpdatedAt = rows.reduce<number | null>((acc, r) => {
-        const ms = updatedAtMs(r);
-        return acc === null || ms > acc ? ms : acc;
-      }, null);
       const resolvedLastUpdatedAt =
-        maxUpdatedAt === null ? state.lastUpdatedAt : new Date(maxUpdatedAt).toISOString();
+        listedMaxUpdatedAt === null ? state.lastUpdatedAt : new Date(listedMaxUpdatedAt).toISOString();
       const maxDeletedAt = tombstones.reduce<string | null>(
         (acc, t) => (acc === null || t.deleted_at > acc ? t.deleted_at : acc),
         null

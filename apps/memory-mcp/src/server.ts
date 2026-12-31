@@ -39,6 +39,7 @@ export function createServer(options: CreateServerOptions): McpServer {
     loadClosedTopics: options.loadClosedTopics,
     resolveSourcePages: options.resolveSourcePages,
     resolveLinkTargets: options.resolveLinkTargets,
+    deferredMirrorKeys: new Set<string>(),
   });
   registerKnowledgeResources(server);
   return server;
