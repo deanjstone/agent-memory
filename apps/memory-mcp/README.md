@@ -710,7 +710,7 @@ promotion card on the ops hub, which fast-forwards `deploy` to a commit already 
     takes a host lock, moves the deploy copy (`~/repos/agent-memory`) to `origin/deploy`, runs
     `deploy.sh install-units <env>`, then `deploy.sh fetch-install`, and reads back that both new
     units are loaded and `memory-mcp-fetch-install.timer` is active. Each runs on its environment's
-    self-hosted deploy runner (`[self-hosted, homelab, deploy]` or `[self-hosted, wsl2-deploy]`). A
+    self-hosted deploy runner (`[self-hosted, homelab, deploy]`, or the WSL2 host's runner: `[self-hosted, wsl2-deploy]`, or `[self-hosted, laptop-deploy]` when `DEPLOY_HOST=laptop`). A
     re-run on the same SHA is a no-op.
   - The Worker and `Publish stdio release` jobs set `NODE_OPTIONS=--max-old-space-size=1536` at job
     level so the build and wrangler's bundling stay within the runner's heap cap
