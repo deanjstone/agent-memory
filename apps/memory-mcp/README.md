@@ -630,20 +630,22 @@ Triggers (both, per ADR-005 decision 3):
 
 - the `SessionStart` hook, so a session begins with disk in step with the store. It is Claude
   Code config, so it lives in `argus-config` (`hooks/memory-reconcile.sh`);
-- `memory-reconcile.timer`, every 20 minutes on WSL2, catching writes made while no Claude Code
+- `memory-reconcile.timer`, every 20 minutes on WSL2 and the laptop, catching writes made while no Claude Code
   session is running at all. A user unit is sufficient — this needs no root.
 
 ## systemd units
 
 This package's `systemd --user` units live in [`systemd/<env>/`](systemd/): the reconciler and
-the `fetch-install` timer on WSL2, and `fetch-install` only on homelab. The two envs'
-`memory-mcp-fetch-install` units differ on purpose — see the comments in the homelab copy.
+the `fetch-install` timer on WSL2 and on the native Linux laptop (`systemd/laptop/`), and
+`fetch-install` only on homelab. The `memory-mcp-fetch-install` units differ on purpose: see the
+comments in the homelab copy (catch-up lane) and the laptop copy (token sourced by bash, no lane).
+The laptop's units are the WSL2 reconciler and timer unchanged, so the WSL2 units stay as they are.
 Every `deploy` push runs `install-units` on each host (the host install jobs in `deploy.yml`), so a
 promotion installs or repoints them. To do it by hand, from the deploy copy (`~/repos/agent-memory`,
 detached at `origin/deploy`):
 
 ```bash
-bash ~/repos/agent-memory/apps/memory-mcp/deploy.sh install-units wsl2      # or: homelab
+bash ~/repos/agent-memory/apps/memory-mcp/deploy.sh install-units wsl2      # or: homelab, laptop
 ```
 
 It refuses from any checkout that is not exactly `origin/deploy`: install scripts only run from
@@ -716,7 +718,7 @@ promotion card on the ops hub, which fast-forwards `deploy` to a commit already 
     takes a host lock, moves the deploy copy (`~/repos/agent-memory`) to `origin/deploy`, runs
     `deploy.sh install-units <env>`, then `deploy.sh fetch-install`, and reads back that both new
     units are loaded and `memory-mcp-fetch-install.timer` is active. Each runs on its environment's
-    self-hosted deploy runner (`[self-hosted, homelab, deploy]`, or the WSL2 host's runner: `[self-hosted, wsl2-deploy]`, or `[self-hosted, laptop-deploy]` when `DEPLOY_HOST=laptop`). A
+    self-hosted deploy runner (`[self-hosted, homelab, deploy]`, or the WSL2 host's runner: `[self-hosted, wsl2-deploy]`, or `[self-hosted, laptop-deploy]` when `DEPLOY_HOST=laptop`). With `DEPLOY_HOST=laptop` that job runs `install-units laptop`, not `wsl2`, so the laptop gets its own units. A
     re-run on the same SHA is a no-op.
   - The Worker and `Publish stdio release` jobs set `NODE_OPTIONS=--max-old-space-size=1536` at job
     level so the build and wrangler's bundling stay within the runner's heap cap

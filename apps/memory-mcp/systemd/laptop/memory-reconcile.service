@@ -1,0 +1,26 @@
+[Unit]
+Description=Memory store→files reconciler — mirrors non-stdio writes to cairn
+Documentation=argus#322
+Documentation=https://github.com/deanjstone/agent-memory/blob/main/docs/decisions/adr-005-reconciler-mirrors-non-stdio-writes.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+
+# systemd user units do not source ~/.zshrc, so node is referenced through the
+# fnm default-alias path rather than by name. The alias path deliberately, never
+# a version-stamped node-versions/vX.Y.Z path — that breaks on the next upgrade.
+# git and ssh come from system paths; the vault's key has no passphrase, so the
+# push authenticates with no agent in this context (same as kb-sync.service).
+Environment=PATH=%h/.local/share/fnm/aliases/default/bin:/usr/local/bin:/usr/bin:/bin
+
+# The deployed runtime, not a repo checkout — dist/reconcile.js reads ../.env for
+# the store credentials, which only exists beside the deployed copy.
+ExecStart=%h/.local/share/fnm/aliases/default/bin/node %h/.argus/argus-context-mcp-server/dist/reconcile.js --strict
+
+# --strict: a failed run exits 1 and the unit shows failed, so a red run is visible in
+# `systemctl --user --failed` and not only in the journal (memory-mcp#120). The SessionStart
+# hook runs the same script without --strict and keeps exiting 0, so it never blocks a session.
+# Failures are on stderr and retried by the next trigger; keep the journal output.
+StandardOutput=journal
+StandardError=journal

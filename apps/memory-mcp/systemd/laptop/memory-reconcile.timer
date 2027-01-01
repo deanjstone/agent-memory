@@ -1,0 +1,24 @@
+[Unit]
+Description=Memory reconciler timer — carries non-stdio memory writes to disk
+Documentation=argus#322
+
+[Timer]
+# Every 20 minutes, inside ADR-005 decision 3's 15-30 minute band. The interval
+# is the window during which a Worker-side write exists in the store and nowhere
+# on disk, so shorter is better — but each run reads the whole store, so there is
+# no value in racing.
+#
+# Offset to minute 7 (07, 27, 47) rather than the obvious 0/20. kb-sync.timer
+# fires at 00, 15, 30, 45 and does fetch/merge/push against the same checkout.
+# Both take the mirror lockfile, so a collision degrades to a wait rather than
+# corruption — but a wait inside a oneshot is still a run that did nothing, and
+# the offset costs nothing to arrange.
+OnCalendar=*:07/20
+# Fire after boot or resume too: a laptop asleep at the scheduled minute would
+# otherwise leave store-only writes undiscovered until the next quarter hour.
+OnBootSec=3min
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
