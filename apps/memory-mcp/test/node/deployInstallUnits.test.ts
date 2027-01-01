@@ -76,6 +76,21 @@ describe("deploy.sh install-units", () => {
     await expect(lstat(path.join(unitDir, "memory-reconcile.timer"))).rejects.toThrow();
   });
 
+  it("links every laptop unit, reconciler included, and no WSL2 or homelab unit", async () => {
+    await runInstallUnits("laptop");
+
+    for (const unit of [
+      "memory-reconcile.service",
+      "memory-reconcile.timer",
+      "memory-mcp-fetch-install.service",
+      "memory-mcp-fetch-install.timer",
+    ]) {
+      const dst = path.join(unitDir, unit);
+      expect((await lstat(dst)).isSymbolicLink()).toBe(true);
+      expect(await readlink(dst)).toBe(path.join(PACKAGE_DIR, "systemd/laptop", unit));
+    }
+  });
+
   it("reloads the manager, then enables and starts each timer", async () => {
     await runInstallUnits("wsl2");
 
@@ -152,6 +167,7 @@ describe("deploy.sh install-units", () => {
 
   it("refuses an unknown or missing environment", async () => {
     await expect(runInstallUnits("windows")).rejects.toThrow();
+    await expect(runInstallUnits("Laptop")).rejects.toThrow();
     await expect(runInstallUnits()).rejects.toThrow();
     expect(await readFile(systemctlLog, "utf8")).toBe("");
   });

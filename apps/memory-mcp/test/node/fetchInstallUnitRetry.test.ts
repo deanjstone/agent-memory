@@ -60,7 +60,7 @@ describe("memory-mcp systemd units", () => {
   });
 });
 
-describe.each(["wsl2", "homelab"])("%s memory-mcp-fetch-install.service", (env) => {
+describe.each(["wsl2", "homelab", "laptop"])("%s memory-mcp-fetch-install.service", (env) => {
   const load = async () =>
     parseUnit(
       await readFile(

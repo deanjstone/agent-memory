@@ -23,6 +23,13 @@ describe("deploy workflow runner choice (DEPLOY_HOST)", () => {
     expect(workflow).toContain(WSL2_RUNNER_EXPRESSION);
   });
 
+  it("passes the laptop host to install-units on the laptop runner, and wsl2 everywhere else", async () => {
+    const workflow = await readFile(DEPLOY_WORKFLOW, "utf8");
+
+    expect(workflow).toContain("- host: ${{ vars.DEPLOY_HOST == 'laptop' && 'laptop' || 'wsl2' }}");
+    expect(workflow).toContain('bash deploy.sh install-units "$HOST_KIND"');
+  });
+
   it("keeps the wsl2 runner label as the default, so an unset variable changes nothing", async () => {
     const workflow = await readFile(DEPLOY_WORKFLOW, "utf8");
 
