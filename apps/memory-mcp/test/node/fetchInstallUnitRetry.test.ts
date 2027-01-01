@@ -6,7 +6,7 @@
 // A --user unit cannot order itself after network-online.target: that target
 // belongs to the system manager, so `After=`/`Wants=` on it do nothing in a user
 // manager. The retry is a bounded `Restart=on-failure` instead. These tests pin
-// the directives on both machines' units so a unit edit cannot quietly drop them.
+// the directives on every machine's units so a unit edit cannot quietly drop them.
 import { describe, expect, it } from "vitest";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
