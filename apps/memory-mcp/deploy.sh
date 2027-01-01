@@ -18,7 +18,7 @@
 #                    by key name, from .env.example), and install runtime deps. A named tag must be
 #                    that release, or it is refused; with no deploy branch it
 #                    installs nothing.
-#                    Runs on WSL2 and homelab via a systemd --user timer — see
+#                    Runs on WSL2, the laptop and homelab via a systemd --user timer — see
 #                    systemd/<env>/memory-mcp-fetch-install.{service,timer}.
 #                    --force reinstalls even when already at the latest
 #                    release, so a Secrets Manager change (the Worker cutover

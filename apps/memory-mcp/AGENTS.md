@@ -1,7 +1,7 @@
 # AGENTS.md
 
 `memory-mcp` is the Argus memory MCP server: a Cloudflare Worker (`memory.example.com`, Worker
-`argus-memory-mcp`) and a stdio runtime for Claude Code on WSL2 and the homelab. This file has the
+`argus-memory-mcp`) and a stdio runtime for Claude Code on WSL2, the laptop and the homelab. This file has the
 working rules, commands and architecture; `README.md` has setup, wiring and deploy.
 
 ## Working rules

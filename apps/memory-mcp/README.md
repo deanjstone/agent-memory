@@ -2,7 +2,7 @@
 
 Cloud-backed MCP memory server. Stores structured memories in Supabase; accessible from Claude Code (WSL2 + Windows) and Claude.ai chat.
 
-It ships two things: a Cloudflare Worker (`memory.example.com`) and a stdio runtime installed on WSL2 and the homelab. See [Deploy and release](#deploy-and-release).
+It ships two things: a Cloudflare Worker (`memory.example.com`) and a stdio runtime installed on WSL2, the laptop and the homelab. See [Deploy and release](#deploy-and-release).
 
 ## Tools
 
