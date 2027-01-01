@@ -1,0 +1,10 @@
+[Unit]
+Description=memory-mcp — fetch-install timer
+
+[Timer]
+OnCalendar=*-*-* 07:00:00
+Persistent=true
+AccuracySec=10min
+
+[Install]
+WantedBy=timers.target

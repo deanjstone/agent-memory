@@ -25,7 +25,7 @@
 #                    switch below) takes effect now rather than at the next
 #                    release.
 #   install-units   Link this package's systemd --user units for one machine
-#   <wsl2|homelab>   (systemd/<env>/) into ~/.config/systemd/user, reload the
+#   <wsl2|homelab|laptop>  (systemd/<env>/) into ~/.config/systemd/user, reload the
 #                    manager, and enable each timer. The units moved here from
 #                    argus-config (argus-config#338 decision 2); argus-config
 #                    still verifies the timers fire. The env is passed in, never
@@ -73,7 +73,7 @@ warn()  { echo "  ⚠  $*"; }
 fail()  { echo; echo "✗ $*" >&2; exit 1; }
 
 usage() {
-  echo "Usage: $0 <build-publish|fetch-install [--force] [<release-tag>]|install-units <wsl2|homelab>>" >&2
+  echo "Usage: $0 <build-publish|fetch-install [--force] [<release-tag>]|install-units <wsl2|homelab|laptop>>" >&2
   exit 1
 }
 
@@ -354,7 +354,7 @@ EOF
 install_units() {
   local env="${1:-}"
   case "$env" in
-    wsl2|homelab) ;;
+    wsl2|homelab|laptop) ;;
     *) usage ;;
   esac
   command -v systemctl &>/dev/null || fail "systemctl not found"

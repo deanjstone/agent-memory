@@ -110,7 +110,7 @@ jobs:
         include:
           - host: homelab
             runner: [self-hosted, homelab, deploy]
-          - host: wsl2
+          - host: ${{ vars.DEPLOY_HOST == 'laptop' && 'laptop' || 'wsl2' }}
             runner: ${{ vars.DEPLOY_HOST == 'laptop' && fromJSON('["self-hosted","laptop-deploy"]') || fromJSON('["self-hosted","wsl2-deploy"]') }}
     runs-on: ${{ matrix.runner }}
     env:
