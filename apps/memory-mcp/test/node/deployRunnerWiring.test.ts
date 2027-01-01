@@ -39,6 +39,19 @@ describe("deploy workflow runner choice (DEPLOY_HOST)", () => {
     }
   });
 
+  it("names no self-hosted runner label outside the known sets inside fromJSON", async () => {
+    const workflow = await readFile(DEPLOY_WORKFLOW, "utf8");
+    const fromJsonPayloads = [...workflow.matchAll(/fromJSON\('(\[[^']*\])'\)/g)].map((match) => match[1]);
+
+    expect(fromJsonPayloads.length).toBeGreaterThan(0);
+    for (const payload of fromJsonPayloads) {
+      const labels = JSON.parse(payload) as string[];
+      const labelSet = `[${labels.join(", ")}]`;
+
+      expect(KNOWN_SELF_HOSTED_LABEL_SETS).toContain(labelSet);
+    }
+  });
+
   it("keeps the triggers, the deploy-only ref check and the concurrency group", async () => {
     const workflow = await readFile(DEPLOY_WORKFLOW, "utf8");
 
